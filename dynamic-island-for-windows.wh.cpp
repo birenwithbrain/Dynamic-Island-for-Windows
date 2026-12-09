@@ -5920,6 +5920,11 @@ DWORD WINAPI NotificationThreadProc(void*) {
 
             while (WaitForSingleObject(g_stopEvent, 0) == WAIT_TIMEOUT) {
                 try {
+                    // Windows allows the user to revoke notification access at
+                    // any time. Stop reading immediately when access is no longer granted.
+                    if (listener.GetAccessStatus() != UserNotificationListenerAccessStatus::Allowed) {
+                        break;
+                    }
                     auto notifications = listener.GetNotificationsAsync(NotificationKinds::Toast).get();
                     std::set<uint32_t> currentIds;
 
