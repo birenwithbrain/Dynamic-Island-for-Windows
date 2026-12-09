@@ -9805,7 +9805,7 @@ bool g_lookupHotkeyRegistered = false;
 
 // Shared HTTPS POST helper is implemented by the Shazam networking module.
 namespace ShazamId {
-    HttpResult ShazamId::HttpPostJson(const wchar_t* host, const std::wstring& path,
+    HttpResult HttpPostJson(const wchar_t* host, const std::wstring& path,
                             const std::string& body, const wchar_t* userAgent,
                             const wchar_t* headers);
 }
