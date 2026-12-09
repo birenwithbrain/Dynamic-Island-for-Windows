@@ -10539,7 +10539,10 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
     return Outcome::Failed;
 #else
     std::string apiKey;
-    if (!ReadGeminiApiKey(&apiKey)) return Outcome::Failed;
+    if (!ReadGeminiApiKey(&apiKey)) {
+        Wh_Log(L"Quick Lookup Gemini: API key file missing, unreadable, or invalid.");
+        return Outcome::Failed;
+    }
 
     const std::string prompt =
         "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":" +
@@ -10558,6 +10561,8 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
         L"generativelanguage.googleapis.com", path, groundedBody,
         L"DynamicIslandForWindows/1.0 QuickLookup", headers.c_str());
     bool isGrounded = response.ok && response.status == 200;
+    Wh_Log(L"Quick Lookup Gemini: grounded request transport=%d HTTP=%u responseBytes=%zu.",
+           response.ok ? 1 : 0, response.status, response.body.size());
     // Google Search grounding is not enabled on every free-tier project.
     // If the provider rejects the tool, retry plain Gemini instead of failing lookup.
     if (!isGrounded && response.ok &&
@@ -10565,20 +10570,38 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
         response = ShazamId::HttpPostJson(
             L"generativelanguage.googleapis.com", path, prompt,
             L"DynamicIslandForWindows/1.0 QuickLookup", headers.c_str());
+        Wh_Log(L"Quick Lookup Gemini: plain request fallback transport=%d HTTP=%u responseBytes=%zu.",
+               response.ok ? 1 : 0, response.status, response.body.size());
     }
-    if (!response.ok || response.status != 200) return Outcome::Failed;
+    if (!response.ok || response.status != 200) {
+        Wh_Log(L"Quick Lookup Gemini: HTTP request failed; transport=%d HTTP=%u.",
+               response.ok ? 1 : 0, response.status);
+        return Outcome::Failed;
+    }
 
     std::string candidates;
-    if (!ExtractFirstArray(response.body, "candidates", &candidates)) return Outcome::NotFound;
+    if (!ExtractFirstArray(response.body, "candidates", &candidates)) {
+        Wh_Log(L"Quick Lookup Gemini: HTTP 200 but candidates array was not found (responseBytes=%zu).",
+               response.body.size());
+        return Outcome::NotFound;
+    }
     const std::vector<std::string> items = SplitJsonObjectArray(candidates);
-    if (items.empty()) return Outcome::NotFound;
+    if (items.empty()) {
+        Wh_Log(L"Quick Lookup Gemini: candidates array was empty or could not be parsed.");
+        return Outcome::NotFound;
+    }
 
     std::string content;
     if (!ExtractJsonStringField(items.front(), "text", &content) || content.empty()) {
+        Wh_Log(L"Quick Lookup Gemini: candidate received but answer text was not extracted.");
         return Outcome::NotFound;
     }
     const std::wstring answer = CollapseWhitespace(JsonStringUnescape(content));
-    if (answer.empty()) return Outcome::NotFound;
+    if (answer.empty()) {
+        Wh_Log(L"Quick Lookup Gemini: extracted answer was empty after decoding.");
+        return Outcome::NotFound;
+    }
+    Wh_Log(L"Quick Lookup Gemini: answer parsed successfully (characters=%zu).", answer.size());
 
     Result result;
     result.title = query;
