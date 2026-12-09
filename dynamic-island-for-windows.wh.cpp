@@ -10542,6 +10542,33 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
     result.subtitle = L"Gemini 2.5 Flash · Google Search";
     result.body = ClipToChars(answer, kMaxBodyChars);
     result.source = L"Gemini";
+
+    // Google Search grounding metadata includes source URLs. Keep a small,
+    // readable set in the existing secondary-text area so attribution is visible.
+    std::string groundingChunks;
+    if (ExtractFirstArray(response.body, "groundingChunks", &groundingChunks)) {
+        const auto chunks = SplitJsonObjectArray(groundingChunks);
+        std::vector<std::wstring> sources;
+        for (const auto& chunk : chunks) {
+            std::string uriRaw;
+            if (ExtractJsonStringField(chunk, "uri", &uriRaw)) {
+                const std::wstring uri = CollapseWhitespace(JsonStringUnescape(uriRaw));
+                if (uri.rfind(L"https://", 0) == 0 &&
+                    std::find(sources.begin(), sources.end(), uri) == sources.end()) {
+                    sources.push_back(uri);
+                    if (sources.size() == 2) break;
+                }
+            }
+        }
+        if (!sources.empty()) {
+            result.example = L"Sources: ";
+            for (size_t i = 0; i < sources.size(); ++i) {
+                if (i) result.example += L" · ";
+                result.example += ClipToChars(sources[i], 125);
+            }
+        }
+    }
+
     *out = std::move(result);
     return Outcome::Found;
 #endif
