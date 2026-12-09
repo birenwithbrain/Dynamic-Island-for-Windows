@@ -3743,9 +3743,11 @@ bool ApplyAccent(Slot& s, int state, DWORD color, bool force = false) {
 
     AccentPolicy policy = {};
     policy.accentState = state;
-    // SetWindowRgn supplies the actual clipping geometry. 0x10 is not a
-    // documented ACCENT_POLICY flag and must not be used as a region switch.
-    policy.accentFlags = 0;
+    // Preserve the legacy accent region-clip flag used by this backdrop
+    // implementation. SetWindowRgn supplies the rounded region; this flag asks
+    // the accent surface to honor that region on Windows builds that support it.
+    // 0x10 is undocumented by Microsoft, so keep this isolated for compatibility.
+    policy.accentFlags = 0x10;
     policy.gradientColor = color;
     CompositionAttribData data = {kWcaAccentPolicy, &policy, sizeof(policy)};
     if (!g_setWca(s.hwnd, &data)) {
@@ -3884,7 +3886,8 @@ bool PlaceSlot(Slot& s, HWND prev, int x, int y, int w, int h, int radius, int l
     EnsureTopMost(s, wantTopMost);
 
     const bool moved = x != s.x || y != s.y || w != s.w || h != s.h;
-    const bool regionChanged = s.radius != radius || s.lift != lift;
+    const bool geometryChanged = w != s.w || h != s.h ||
+                                 s.radius != radius || s.lift != lift;
     const bool stacked = GetWindow(prev, GW_HWNDNEXT) == s.hwnd;
     const bool wasVisible = s.visible;
 
@@ -3908,7 +3911,9 @@ bool PlaceSlot(Slot& s, HWND prev, int x, int y, int w, int h, int radius, int l
     // Apply (or refresh) the accent after sizing and clipping. Reapply when
     // geometry changes so expanded/collapsed transitions resize the DWM
     // material surface together with the visible island surface.
-    if (!ApplyAccent(s, accentState, accentColor, moved || regionChanged || !wasVisible)) {
+    // A pure X/Y move does not change the material. Reapply only when the
+    // backdrop dimensions/clip change or the hidden window is being shown again.
+    if (!ApplyAccent(s, accentState, accentColor, geometryChanged || !wasVisible)) {
         return false;
     }
 
