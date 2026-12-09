@@ -4,6 +4,9 @@
 #include <cstdarg>
 #include <cwchar>
 #include <mutex>
+#include <iterator>
+#include <limits>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -98,10 +101,10 @@ int ParseInteger(const std::wstring& value, int fallback)
     if (end == value.c_str() || (end && *end != L'\0'))
         return fallback;
 
-    if (parsed > MAXINT)
-        return MAXINT;
-    if (parsed < MININT)
-        return MININT;
+    if (parsed > (std::numeric_limits<int>::max)())
+        return (std::numeric_limits<int>::max)();
+    if (parsed < (std::numeric_limits<int>::min)())
+        return (std::numeric_limits<int>::min)();
     return static_cast<int>(parsed);
 }
 } // namespace
