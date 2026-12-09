@@ -6957,25 +6957,88 @@ struct HttpResult {
     }
 };
 
+constexpr size_t kMaxHttpResponseBytes = 4u * 1024u * 1024u;
+
+bool IsSafeHttpPath(const wchar_t* path) {
+    if (!path || path[0] != L'/') return false;
+    for (const wchar_t* p = path; *p; ++p) {
+        if (*p < 0x20 || *p == 0x7f || *p == L'\\') return false;
+    }
+    return true;
+}
+
+// Only the services directly used by selected features, plus the artwork
+// hosts returned by Shazam, may be contacted by the GET client.
+bool IsAllowedHttpGetHost(const wchar_t* host) {
+    if (!host) return false;
+    static const wchar_t* const kAllowedHosts[] = {
+        L"wttr.in",
+        L"lrclib.net",
+        L"api.dictionaryapi.dev",
+        L"en.wikipedia.org",
+        L"en.wiktionary.org",
+        L"is1-ssl.mzstatic.com",
+        L"images.shazam.com",
+    };
+    for (const wchar_t* allowed : kAllowedHosts) {
+        if (_wcsicmp(host, allowed) == 0) return true;
+    }
+    return false;
+}
+
+bool IsAllowedHttpPostHost(const wchar_t* host) {
+    return host && _wcsicmp(host, L"amp.shazam.com") == 0;
+}
+
+bool DisableHttpRedirects(HINTERNET request) {
+    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    return WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY,
+                            &redirectPolicy, sizeof(redirectPolicy)) != FALSE;
+}
+
+// Read in fixed-size chunks. Do not allocate a buffer based on an untrusted
+// Content-Length or WinHttpQueryDataAvailable result.
+bool ReadHttpResponseBody(HINTERNET request, std::string& body) {
+    char buffer[16 * 1024];
+    for (;;) {
+        DWORD downloaded = 0;
+        if (!WinHttpReadData(request, buffer, sizeof(buffer), &downloaded)) {
+            return false;
+        }
+        if (downloaded == 0) {
+            return true;
+        }
+        if (downloaded > kMaxHttpResponseBytes ||
+            body.size() > kMaxHttpResponseBytes - downloaded) {
+            return false;
+        }
+        body.append(buffer, downloaded);
+    }
+}
+
 HttpResult HttpGetEx(const wchar_t* host, const wchar_t* path, bool https, const wchar_t* userAgent) {
     HttpResult result;
-    HINTERNET hSession = WinHttpOpen(userAgent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!hSession) {
+    if (!https || !IsAllowedHttpGetHost(host) || !IsSafeHttpPath(path) || !userAgent) {
         return result;
     }
-    // resolve, connect, send, receive (ms). Without these a dead network can park
-    // the lyrics thread for a very long time.
-    WinHttpSetTimeouts(hSession, 8000, 8000, 10000, 15000);
 
-    HINTERNET hConnect = WinHttpConnect(hSession, host,
-                                        https ? INTERNET_DEFAULT_HTTPS_PORT : INTERNET_DEFAULT_HTTP_PORT, 0);
+    HINTERNET hSession = WinHttpOpen(userAgent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!hSession) return result;
+
+    if (!WinHttpSetTimeouts(hSession, 8000, 8000, 10000, 15000)) {
+        WinHttpCloseHandle(hSession);
+        return result;
+    }
+
+    HINTERNET hConnect = WinHttpConnect(hSession, host, INTERNET_DEFAULT_HTTPS_PORT, 0);
     if (hConnect) {
-        HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", path, nullptr, WINHTTP_NO_REFERER,
-                                                WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                                https ? WINHTTP_FLAG_SECURE : 0);
+        HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", path, nullptr,
+                                                WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                WINHTTP_FLAG_SECURE);
         if (hRequest) {
-            if (WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+            if (DisableHttpRedirects(hRequest) &&
+                WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
                                    WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
                 WinHttpReceiveResponse(hRequest, nullptr)) {
                 DWORD status = 0;
@@ -6983,33 +7046,10 @@ HttpResult HttpGetEx(const wchar_t* host, const wchar_t* path, bool https, const
                 if (WinHttpQueryHeaders(hRequest,
                                         WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                                         WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize,
-                                        WINHTTP_NO_HEADER_INDEX)) {
-                    bool readOk = true;
-                    for (;;) {
-                        DWORD size = 0;
-                        if (!WinHttpQueryDataAvailable(hRequest, &size)) {
-                            readOk = false;
-                            break;
-                        }
-                        if (size == 0) {
-                            break;
-                        }
-                        std::vector<char> buffer(size);
-                        DWORD downloaded = 0;
-                        if (!WinHttpReadData(hRequest, buffer.data(), size, &downloaded)) {
-                            readOk = false;
-                            break;
-                        }
-                        result.body.append(buffer.data(), downloaded);
-                        if (result.body.size() > 4u * 1024u * 1024u) {  // sanity cap
-                            readOk = false;
-                            break;
-                        }
-                    }
-                    if (readOk) {
-                        result.ok = true;
-                        result.status = status;
-                    }
+                                        WINHTTP_NO_HEADER_INDEX) &&
+                    ReadHttpResponseBody(hRequest, result.body)) {
+                    result.ok = true;
+                    result.status = status;
                 }
             }
             WinHttpCloseHandle(hRequest);
@@ -11579,10 +11619,19 @@ CaptureOutcome CaptureAudio(bool useMic, int seconds, uint64_t id) {
 HttpResult HttpPostJson(const wchar_t* host, const std::wstring& path, const std::string& body,
                         const wchar_t* userAgent, const wchar_t* headers) {
     HttpResult result;
+    if (!IsAllowedHttpPostHost(host) || !IsSafeHttpPath(path.c_str()) ||
+        !userAgent || !headers || body.size() > 1024u * 1024u) {
+        return result;
+    }
+
     HINTERNET hSession = WinHttpOpen(userAgent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!hSession) return result;
-    WinHttpSetTimeouts(hSession, 8000, 8000, 15000, 20000);
+
+    if (!WinHttpSetTimeouts(hSession, 8000, 8000, 15000, 20000)) {
+        WinHttpCloseHandle(hSession);
+        return result;
+    }
 
     HINTERNET hConnect = WinHttpConnect(hSession, host, INTERNET_DEFAULT_HTTPS_PORT, 0);
     if (hConnect) {
@@ -11590,31 +11639,21 @@ HttpResult HttpPostJson(const wchar_t* host, const std::wstring& path, const std
                                                 WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                                 WINHTTP_FLAG_SECURE);
         if (hRequest) {
-            if (WinHttpSendRequest(hRequest, headers, static_cast<DWORD>(-1L),
-                                   const_cast<char*>(body.data()), static_cast<DWORD>(body.size()),
-                                   static_cast<DWORD>(body.size()), 0) &&
+            const DWORD bodySize = static_cast<DWORD>(body.size());
+            if (DisableHttpRedirects(hRequest) &&
+                WinHttpSendRequest(hRequest, headers, static_cast<DWORD>(-1L),
+                                   const_cast<char*>(body.data()), bodySize,
+                                   bodySize, 0) &&
                 WinHttpReceiveResponse(hRequest, nullptr)) {
                 DWORD status = 0;
                 DWORD statusSize = sizeof(status);
                 if (WinHttpQueryHeaders(hRequest,
                                         WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                                         WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize,
-                                        WINHTTP_NO_HEADER_INDEX)) {
-                    bool readOk = true;
-                    for (;;) {
-                        DWORD size = 0;
-                        if (!WinHttpQueryDataAvailable(hRequest, &size)) { readOk = false; break; }
-                        if (size == 0) break;
-                        std::vector<char> buffer(size);
-                        DWORD downloaded = 0;
-                        if (!WinHttpReadData(hRequest, buffer.data(), size, &downloaded)) { readOk = false; break; }
-                        result.body.append(buffer.data(), downloaded);
-                        if (result.body.size() > 4u * 1024u * 1024u) { readOk = false; break; }
-                    }
-                    if (readOk) {
-                        result.ok = true;
-                        result.status = status;
-                    }
+                                        WINHTTP_NO_HEADER_INDEX) &&
+                    ReadHttpResponseBody(hRequest, result.body)) {
+                    result.ok = true;
+                    result.status = status;
                 }
             }
             WinHttpCloseHandle(hRequest);
