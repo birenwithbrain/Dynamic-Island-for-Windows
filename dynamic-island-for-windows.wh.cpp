@@ -10567,7 +10567,7 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
 
     Result result;
     result.title = query;
-    result.subtitle = isGrounded ? L"Gemini 3.8 Flash · Google Search" : L"Gemini 3.8 Flash";
+    result.subtitle = L"Gemini 3.8 Flash";
     result.body = ClipToChars(answer, kMaxBodyChars);
     result.source = L"Gemini";
 
@@ -10589,6 +10589,7 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
             }
         }
         if (!sources.empty()) {
+            result.subtitle = L"Gemini 3.8 Flash · Google Search";
             result.example = L"Sources: ";
             for (size_t i = 0; i < sources.size(); ++i) {
                 if (i) result.example += L" · ";
