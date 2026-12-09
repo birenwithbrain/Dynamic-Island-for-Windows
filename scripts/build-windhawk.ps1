@@ -77,6 +77,13 @@ $linkOptions = @([regex]::Split($compilerOptionsMatch.Groups[1].Value.Trim(), '\
 $outputDirectory = Split-Path -Parent $OutputPath
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
 
+$definesHeader = Join-Path $env:TEMP ("windhawk-mod-defines-" + $PID + ".h")
+$definesContent = @"
+#define WH_MOD_ID L"$modId"
+#define WH_MOD_VERSION L"$modVersion"
+"@
+[IO.File]::WriteAllText($definesHeader, $definesContent, [Text.Encoding]::ASCII)
+
 $arguments = @(
     "-std=c++23",
     "-O2",
@@ -90,8 +97,7 @@ $arguments = @(
     "-D_WIN32_IE=0x0A00",
     "-DNTDDI_VERSION=0x0A000008",
     "-D__USE_MINGW_ANSI_STDIO=0",
-    ('-DWH_MOD_ID=L"' + $modId + '"'),
-    ('-DWH_MOD_VERSION=L"' + $modVersion + '"'),
+    "-include", $definesHeader,
     "-include", $apiHeader,
     "-I", $includeDirectory,
     "-Wno-pragma-pack",
@@ -107,9 +113,14 @@ Write-Host "Source: $SourcePath"
 Write-Host "Target: x86_64-w64-mingw32"
 Write-Host "Building x64 Windhawk DLL..."
 
-& $compiler @arguments
-if ($LASTEXITCODE -ne 0) {
-    throw "Windhawk compilation failed with exit code $LASTEXITCODE."
+try {
+    & $compiler @arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Windhawk compilation failed with exit code $LASTEXITCODE."
+    }
+}
+finally {
+    Remove-Item -LiteralPath $definesHeader -Force -ErrorAction SilentlyContinue
 }
 
 $artifact = Get-Item -LiteralPath $OutputPath
