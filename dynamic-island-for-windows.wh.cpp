@@ -10653,9 +10653,9 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
     }
 
     const std::string prompt =
-        "{\\"contents\\":[{\\"role\\":\\"user\\",\\"parts\\":[{\\"text\\":\\" + 
+        R"({"contents":[{"role":"user","parts":[{"text":)" +
         JsonQuoteUtf8(query) +
-        "}]}],\\"generationConfig\\":{\\"temperature\\":1.0,\\"maxOutputTokens\\":512}}";
+        R"(}]}],"generationConfig":{"temperature":1.0,"maxOutputTokens":512}})";
     const std::wstring path = L"/v1beta/models/gemini-3.8-flash:generateContent";
     const std::wstring headers =
         L"Content-Type: application/json; charset=utf-8\\r\\nX-Goog-Api-Key: " +
