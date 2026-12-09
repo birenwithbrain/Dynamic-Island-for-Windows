@@ -10674,7 +10674,8 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
     // Google Search grounding is not enabled on every free-tier project.
     // If the provider rejects the tool, retry plain Gemini instead of failing lookup.
     if (!isGrounded && response.ok &&
-        (response.status == 400 || response.status == 403 || response.status == 404)) {
+        (response.status == 400 || response.status == 403 ||
+         response.status == 404 || response.status == 429)) {
         response = HttpPostJsonEx(
             L"generativelanguage.googleapis.com", path, prompt,
             L"DynamicIslandForWindows/1.0 QuickLookup", headers.c_str());
@@ -10721,7 +10722,9 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
 
     Result result;
     result.title = query;
-    result.subtitle = L"Gemini 3.8 Flash";
+    result.subtitle = isGrounded
+        ? L"Gemini 3.8 Flash · Google Search"
+        : L"Gemini 3.8 Flash · no live search";
     result.body = ClipToChars(answer, kMaxBodyChars);
     result.source = L"Gemini";
 
