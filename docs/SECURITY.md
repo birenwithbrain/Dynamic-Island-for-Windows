@@ -1,65 +1,62 @@
 # Security and Privacy Baseline
 
-## Scope
+## Scope and limitations
 
-This document records a source-level review of the Windhawk mod at the starting point of the `security-audit` branch. The reviewed source was `dynamic-island-for-windows.wh.cpp` (25,860 lines; original blob `21956744a23f11d8f003ee9ff75db5e8bdc212f3`).
+This is a source-level review of `dynamic-island-for-windows.wh.cpp` on the `security-audit` branch. The review is not a formal security audit, binary-integrity check, build verification, or runtime sandbox test. It cannot prove that the project or any resulting executable is malware-free.
 
-This is a static review, not a binary-integrity check, formal security assessment, or runtime sandbox test. It cannot prove that every code path is safe. Findings should be revalidated after code changes and against the exact build being distributed.
+The baseline source was 25,860 lines and had blob SHA `21956744a23f11d8f003ee9ff75db5e8bdc212f3`. The original implementation remains available from the repository's `main` branch for comparison. Work described here is confined to `security-audit`.
 
-## Preliminary findings
+## Changes committed on this branch
 
-- The reviewed source contains no obvious credential-stealing logic, remote-thread injection, process-memory writing, or executable-download-and-run path in the areas searched.
-- The Windhawk tool-mod process is a separate helper mechanism used by this mod. It launches the mod's own tool mode; it is not, by itself, evidence of malicious behavior. The standalone application must not carry this Windhawk-specific mechanism forward.
-- Process inspection found uses of limited process-query access for metadata and token/SID inspection. These are distinct from broad process manipulation.
-- Low-level keyboard and mouse hooks are present. The keyboard hook is tied to Caps Lock / Num Lock state notifications; the mouse hook supports waking or revealing the island near its dock. The selected feature set does not require the keyboard hook, so it should be removed. Any retained mouse hook must stay narrowly scoped and have a reliable shutdown path.
-- Clipboard monitoring and file-path/snippet tray functionality exist in the original source, but are out of scope for the selected build and should be removed, not merely hidden in settings.
-- Webcam/microphone privacy indicators and lock-key alerts are also out of scope and should be removed with their associated registry reads and hooks.
+- Weather is disabled by default. It skips network access until enabled and a city is explicitly entered; the blank-city IP-location fallback has been removed.
+- Shazam is disabled by default and remains user-triggered. Its request no longer includes fabricated latitude/longitude or a fabricated Paris timezone; it sends an empty geolocation object and a neutral UTC timezone.
+- The legacy weather GET helper, which had no explicit timeout or response-size limit, was removed.
+- GET requests are HTTPS-only and limited to the hosts used by weather, lyrics, dictionary, quick lookup, and known Shazam artwork hosts.
+- Shazam POST requests are limited to `amp.shazam.com`.
+- Request paths reject control characters and backslashes. Automatic redirects are disabled.
+- HTTP response bodies are read in fixed 16 KiB chunks and capped at 4 MiB. Shazam request bodies are capped at 1 MiB.
+- The volume, brightness, clipboard preview, progress, Caps/NumLock, focus timer, File Tray, game overlay, and privacy-indicator settings are forced off even when old Windhawk settings contain `true`.
+- The clipboard change listener, File Tray OLE drop registration, File Tray startup restore, `WM_DROPFILES` path, `WM_CLIPBOARDUPDATE` path, `WM_DEVICECHANGE` alert path, and removed context-menu actions are detached.
+- Quick Lookup opens empty instead of automatically reading clipboard content. Explicit Ctrl+V paste remains user initiated.
+- The calendar dashboard has been removed from the active dashboard tab lists.
+- Progress polling, microphone/webcam ConsentStore enumeration, and the Caps/NumLock low-level keyboard hook and worker thread have been removed.
 
-These are preliminary observations from source inspection. They are not a guarantee that the project is malware-free.
+## Network services in the selected feature set
 
-## Observed network services
-
-The original source includes requests to these services:
-
-| Service | Purpose | Data / trigger to verify and document |
+| Host | Feature | Data and trigger |
 | --- | --- | --- |
-| `wttr.in` | Weather | Weather query; an empty city setting may allow IP-derived location. Change to explicit city configuration and make weather opt-in. |
-| `lrclib.net` | Lyrics | Track title, artist, album, and duration are used for lyric lookup. |
-| `api.dictionaryapi.dev` | Dictionary | User-entered lookup term. |
-| `en.wikipedia.org` | Quick lookup | User-entered lookup term. |
-| `en.wiktionary.org` | Quick lookup | User-entered lookup term. |
-| `amp.shazam.com` | Song recognition | A locally generated Shazam fingerprint is submitted after the user triggers recognition. The captured audio is processed locally in the reviewed flow; confirm this remains true after refactoring. |
+| `wttr.in` | Weather | Explicitly entered city; only when Weather is enabled and the city field is non-empty. |
+| `lrclib.net` | Lyrics | Track title, artist, album, and duration are used for lyric matching. |
+| `api.dictionaryapi.dev` | Dictionary lookup | User-entered search term. |
+| `en.wikipedia.org` | Quick Lookup | User-entered search term. |
+| `en.wiktionary.org` | Quick Lookup | User-entered search term. |
+| `amp.shazam.com` | Shazam recognition | User-triggered audio fingerprint request. The capture/signature path is processed locally before the fingerprint request. |
+| `is1-ssl.mzstatic.com`, `images.shazam.com` | Shazam artwork | Artwork host returned by Shazam, only when it matches the allowlist. |
 
-Artwork URLs may be returned by an external service. The original code checks for an HTTPS prefix, but HTTPS alone is not a host allowlist. The hardened build should allowlist the artwork hosts it actually needs and reject redirects or destinations outside that policy.
+A request being enabled by a user does not make the remote provider trusted. The app should continue to minimize submitted data, bound responses, and handle network failures.
 
-## Required hardening
+## Selected feature scope
 
-1. Centralize HTTP operations behind one client with HTTPS-only policy, explicit host allowlists, bounded response sizes, finite connect/send/receive timeouts, status-code checks, redirect policy, and cancellation.
-2. Remove automatic IP-based weather lookup. Weather should be disabled until the user enables it and enters a city.
-3. Make Shazam disabled by default, initiated only by an explicit user action, and use system-audio loopback by default. Microphone capture must require a separate, explicit opt-in. Never persist captured audio.
-4. Keep visualizer capture demand-driven and stop loopback capture when no visible feature needs it.
-5. Remove clipboard monitoring, File Tray, calendar dashboard, webcam/microphone privacy indicators, Caps/NumLock alerts, focus timer, USB/progress alerts, volume/brightness flyouts, and game overlay from the selected build.
-6. Store settings and caches in the app's documented per-user data location. Provide a clear-cache action and document exactly what is retained.
-7. Request notification access from the application UI thread, explain the permission, and continue operating when access is denied.
-8. Ensure hooks, audio clients, listeners, worker threads, and network operations are stopped or cancelled during shutdown.
-9. Add privacy and security documentation that matches the shipped behavior; do not claim that a static review proves the binary safe.
+Keep: media, clock, weather, lyrics, visualizer, hardware, notifications, Bluetooth, Shazam, and manual Quick Lookup.
 
-## Selected feature set
+Excluded: clipboard previews, File Tray, calendar dashboard, camera/microphone privacy indicators, Caps/NumLock alerts, focus timer, USB/progress alerts, volume/brightness flyouts, and game overlay.
 
-Keep: media, clock, weather, lyrics, visualizer, hardware, notifications, Bluetooth, Shazam, and manual quick lookup.
+Weather and Shazam are opt-in. Shazam defaults to system loopback audio; microphone capture is a separate source option that the user must deliberately choose. Quick Lookup retains explicit Ctrl+V but does not automatically suggest clipboard contents.
 
-Weather and Shazam should be opt-in. Notifications require Windows permission. Microphone-based Shazam, if offered, is a separate opt-in. Quick lookup should use manually entered text only; clipboard suggestions are excluded.
+## Remaining implementation work
 
-## Validation still required
+Some removed modules still have dormant data structures, drawing routines, or helper code in the original large source file. The branch disables their settings and removes key event registrations/activation paths, but this is not yet a complete physical deletion of every unused code path. Continue dead-code removal only after checking all references and preserving the selected modules.
 
-Before calling a build hardened, test it on a clean Windows VM or Sandbox and record:
-- outbound DNS/HTTP(S) destinations per feature and while idle;
-- audio-device access and whether capture stops when the visualizer is inactive;
-- filesystem and registry writes, child processes, hooks, and startup behavior;
-- operation with network unavailable and with each Windows permission denied;
-- clean shutdown, upgrade, uninstall, and cache deletion;
-- exact source commit and build artifact hash.
+Additional items still requiring implementation or validation:
+- Confirm and, if needed, correct notification listener permission acquisition so the request is made on the UI thread.
+- Review microphone-source Shazam consent and make the consent choice unmistakable.
+- Verify visualizer audio capture starts only when a visible feature needs it and stops promptly when not needed.
+- Check cancellation behavior for WinHTTP operations and long-running feature workers.
+- Build with the supported Windhawk toolchain and inspect all compiler warnings/errors.
+- Run on a clean Windows VM/Sandbox and observe network, filesystem, registry, child-process, hook, and audio-device activity.
+- Test network-offline mode, denied notification permission, feature opt-in/opt-out, clean shutdown, cache deletion, update, and uninstall.
+- Record the exact source commit and build artifact hash.
 
-## Change policy
+## Review conclusion
 
-Every feature removal must remove its activation path, background worker, hook/listener, settings, UI, and now-unused dependencies where possible. Hiding a control is not sufficient. Preserve the original Windhawk implementation for comparison until the replacement is validated.
+The source changes reduce unnecessary network, clipboard, registry, keyboard-hook, and background polling behavior in the selected branch. No claim of completed hardening, compile success, runtime correctness, or malware-free status is made until the remaining implementation work and Windows validation are complete.
