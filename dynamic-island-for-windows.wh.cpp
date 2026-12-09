@@ -3737,17 +3737,26 @@ void DisableTransitions(HWND hwnd) {
     g_setWca(hwnd, &data);
 }
 
-void ApplyAccent(Slot& s, int state, DWORD color) {
-    if (!s.hwnd || !g_setWca) return;
-    if (s.accentState == state && s.accentColor == color) return;
+bool ApplyAccent(Slot& s, int state, DWORD color, bool force = false) {
+    if (!s.hwnd || !g_setWca) return false;
+    if (!force && s.accentState == state && s.accentColor == color) return true;
+
     AccentPolicy policy = {};
     policy.accentState = state;
-    policy.accentFlags = 0x10;  // clip the accent to the window region
+    // SetWindowRgn supplies the actual clipping geometry. 0x10 is not a
+    // documented ACCENT_POLICY flag and must not be used as a region switch.
+    policy.accentFlags = 0;
     policy.gradientColor = color;
     CompositionAttribData data = {kWcaAccentPolicy, &policy, sizeof(policy)};
-    g_setWca(s.hwnd, &data);
+    if (!g_setWca(s.hwnd, &data)) {
+        s.accentState = -1;
+        s.accentColor = 0;
+        return false;
+    }
+
     s.accentState = state;
     s.accentColor = color;
+    return true;
 }
 
 void ClearAccent(Slot& s) {
@@ -3871,15 +3880,17 @@ void EnsureBehind(HWND island) {
 // Places one backdrop window below `prev`. Only moves it when something changed:
 // per-frame SetWindowPos lags on some Windows 10 builds.
 bool PlaceSlot(Slot& s, HWND prev, int x, int y, int w, int h, int radius, int lift,
-               bool wantTopMost) {
+               int accentState, DWORD accentColor, bool wantTopMost) {
     EnsureTopMost(s, wantTopMost);
 
     const bool moved = x != s.x || y != s.y || w != s.w || h != s.h;
+    const bool regionChanged = s.radius != radius || s.lift != lift;
     const bool stacked = GetWindow(prev, GW_HWNDNEXT) == s.hwnd;
     const bool wasVisible = s.visible;
 
-    // Resize/reposition first. Applying a new region against the old window
-    // bounds can leave the DWM accent showing the previous, larger silhouette.
+    // A new backdrop HWND starts at 16x16. Resize/reposition it before
+    // enabling DWM blur so DWM never initializes the effect against that
+    // temporary size.
     if (moved || !stacked || !wasVisible) {
         UINT flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
         if (stacked) flags |= SWP_NOZORDER;
@@ -3888,9 +3899,16 @@ bool PlaceSlot(Slot& s, HWND prev, int x, int y, int w, int h, int radius, int l
         }
     }
 
-    // Apply the clip only after the HWND has its final dimensions. Keep the
-    // previous cached geometry on failure so Sync retries on the next frame.
+    // The window region is relative to the final HWND bounds and is the
+    // supported clipping mechanism for the rounded backdrop surface.
     if (!UpdateRegion(s, w, h, radius, lift)) {
+        return false;
+    }
+
+    // Apply (or refresh) the accent after sizing and clipping. Reapply when
+    // geometry changes so expanded/collapsed transitions resize the DWM
+    // material surface together with the visible island surface.
+    if (!ApplyAccent(s, accentState, accentColor, moved || regionChanged || !wasVisible)) {
         return false;
     }
 
@@ -4016,9 +4034,8 @@ void Sync(HWND island, POINT origin, const D2D1_RECT_F* rects, const float* radi
                 continue;
             }
         }
-        ApplyAccent(s, state, color);
         if (!PlaceSlot(s, prev, geom[i].x, geom[i].y, geom[i].w, geom[i].h, geom[i].radius,
-                       geom[i].lift, wantTopMost)) {
+                       geom[i].lift, state, color, wantTopMost)) {
             allPlaced = false;
         }
         prev = s.hwnd;
