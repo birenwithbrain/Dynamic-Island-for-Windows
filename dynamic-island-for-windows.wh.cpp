@@ -7005,7 +7005,8 @@ bool IsAllowedHttpGetHost(const wchar_t* host) {
     return false;
 }
 
-bool IsAllowedHttpPostHost(const wchar_t* host) {
+// HTTPS JSON POST destinations used by independent app features.
+bool IsAllowedJsonPostHost(const wchar_t* host) {
     return host && (_wcsicmp(host, L"amp.shazam.com") == 0 ||
                     _wcsicmp(host, L"generativelanguage.googleapis.com") == 0);
 }
@@ -7060,6 +7061,56 @@ HttpResult HttpGetEx(const wchar_t* host, const wchar_t* path, bool https, const
             if (DisableHttpRedirects(hRequest) &&
                 WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
                                    WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+                WinHttpReceiveResponse(hRequest, nullptr)) {
+                DWORD status = 0;
+                DWORD statusSize = sizeof(status);
+                if (WinHttpQueryHeaders(hRequest,
+                                        WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                        WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize,
+                                        WINHTTP_NO_HEADER_INDEX) &&
+                    ReadHttpResponseBody(hRequest, result.body)) {
+                    result.ok = true;
+                    result.status = status;
+                }
+            }
+            WinHttpCloseHandle(hRequest);
+        }
+        WinHttpCloseHandle(hConnect);
+    }
+    WinHttpCloseHandle(hSession);
+    return result;
+}
+
+// Shared HTTPS JSON transport. Provider-specific features call this directly;
+// Shazam keeps a thin compatibility wrapper for its own recognition requests.
+HttpResult HttpPostJsonEx(const wchar_t* host, const std::wstring& path, const std::string& body,
+                          const wchar_t* userAgent, const wchar_t* headers) {
+    HttpResult result;
+    if (!IsAllowedJsonPostHost(host) || !IsSafeHttpPath(path.c_str()) ||
+        !userAgent || !headers || body.size() > 1024u * 1024u) {
+        return result;
+    }
+
+    HINTERNET hSession = WinHttpOpen(userAgent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!hSession) return result;
+
+    if (!WinHttpSetTimeouts(hSession, 8000, 8000, 15000, 20000)) {
+        WinHttpCloseHandle(hSession);
+        return result;
+    }
+
+    HINTERNET hConnect = WinHttpConnect(hSession, host, INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (hConnect) {
+        HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"POST", path.c_str(), nullptr,
+                                                WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                WINHTTP_FLAG_SECURE);
+        if (hRequest) {
+            const DWORD bodySize = static_cast<DWORD>(body.size());
+            if (DisableHttpRedirects(hRequest) &&
+                WinHttpSendRequest(hRequest, headers, static_cast<DWORD>(-1L),
+                                   const_cast<char*>(body.data()), bodySize,
+                                   bodySize, 0) &&
                 WinHttpReceiveResponse(hRequest, nullptr)) {
                 DWORD status = 0;
                 DWORD statusSize = sizeof(status);
@@ -10591,7 +10642,7 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
     const std::wstring headers =
         L"Content-Type: application/json; charset=utf-8\r\nX-Goog-Api-Key: " +
         std::wstring(apiKey.begin(), apiKey.end()) + L"\r\n";
-    HttpResult response = ShazamId::HttpPostJson(
+    HttpResult response = HttpPostJsonEx(
         L"generativelanguage.googleapis.com", path, groundedBody,
         L"DynamicIslandForWindows/1.0 QuickLookup", headers.c_str());
     bool isGrounded = response.ok && response.status == 200;
@@ -10601,7 +10652,7 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
     // If the provider rejects the tool, retry plain Gemini instead of failing lookup.
     if (!isGrounded && response.ok &&
         (response.status == 400 || response.status == 403 || response.status == 404)) {
-        response = ShazamId::HttpPostJson(
+        response = HttpPostJsonEx(
             L"generativelanguage.googleapis.com", path, prompt,
             L"DynamicIslandForWindows/1.0 QuickLookup", headers.c_str());
         Wh_Log(L"Quick Lookup Gemini: plain request fallback transport=%d HTTP=%u responseBytes=%zu.",
@@ -11757,50 +11808,7 @@ CaptureOutcome CaptureAudio(bool useMic, int seconds, uint64_t id) {
 // ── HTTP + response parsing ──────────────────────────────────────────────────
 HttpResult ShazamId::HttpPostJson(const wchar_t* host, const std::wstring& path, const std::string& body,
                         const wchar_t* userAgent, const wchar_t* headers) {
-    HttpResult result;
-    if (!IsAllowedHttpPostHost(host) || !IsSafeHttpPath(path.c_str()) ||
-        !userAgent || !headers || body.size() > 1024u * 1024u) {
-        return result;
-    }
-
-    HINTERNET hSession = WinHttpOpen(userAgent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!hSession) return result;
-
-    if (!WinHttpSetTimeouts(hSession, 8000, 8000, 15000, 20000)) {
-        WinHttpCloseHandle(hSession);
-        return result;
-    }
-
-    HINTERNET hConnect = WinHttpConnect(hSession, host, INTERNET_DEFAULT_HTTPS_PORT, 0);
-    if (hConnect) {
-        HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"POST", path.c_str(), nullptr,
-                                                WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                                WINHTTP_FLAG_SECURE);
-        if (hRequest) {
-            const DWORD bodySize = static_cast<DWORD>(body.size());
-            if (DisableHttpRedirects(hRequest) &&
-                WinHttpSendRequest(hRequest, headers, static_cast<DWORD>(-1L),
-                                   const_cast<char*>(body.data()), bodySize,
-                                   bodySize, 0) &&
-                WinHttpReceiveResponse(hRequest, nullptr)) {
-                DWORD status = 0;
-                DWORD statusSize = sizeof(status);
-                if (WinHttpQueryHeaders(hRequest,
-                                        WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                                        WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize,
-                                        WINHTTP_NO_HEADER_INDEX) &&
-                    ReadHttpResponseBody(hRequest, result.body)) {
-                    result.ok = true;
-                    result.status = status;
-                }
-            }
-            WinHttpCloseHandle(hRequest);
-        }
-        WinHttpCloseHandle(hConnect);
-    }
-    WinHttpCloseHandle(hSession);
-    return result;
+    return HttpPostJsonEx(host, path, body, userAgent, headers);
 }
 
 // Index where the value of a key that sits directly inside `obj` starts
