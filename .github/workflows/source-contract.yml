@@ -1,0 +1,26 @@
+name: Source contract
+
+on:
+  push:
+    branches:
+      - security-audit
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  source-contract:
+    name: Check security source invariants
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - name: Run source contract tests
+        run: python -m unittest discover -s tests -v
