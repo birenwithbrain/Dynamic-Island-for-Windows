@@ -543,6 +543,10 @@ This branch has received source-level hardening changes, but it has not yet been
 #define DYNAMIC_ISLAND_HAS_BLUETOOTH_WATCHER 0
 #endif
 
+#if defined(DYNAMIC_ISLAND_STANDALONE)
+#include "standalone/platform/windhawk_compat.h"
+#endif
+
 using Microsoft::WRL::ComPtr;
 using namespace std::chrono_literals;
 
@@ -25110,6 +25114,32 @@ void WhTool_ModUninit() {
     Wh_Log(L"Dynamic Island for Windows unloaded.");
 }
 
+#if defined(DYNAMIC_ISLAND_STANDALONE)
+
+// This is the native application entry point. The original render thread owns
+// the overlay window and message pump. When that window closes, the render
+// thread exits; the main thread then stops the feature workers cleanly.
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
+{
+    if (!WhTool_ModInit())
+    {
+        MessageBoxW(nullptr,
+                    L"Dynamic Island could not start. Check the application log.",
+                    L"Dynamic Island",
+                    MB_ICONERROR | MB_OK);
+        return 1;
+    }
+
+    HANDLE renderThread = g_renderThread;
+    if (renderThread)
+        WaitForSingleObject(renderThread, INFINITE);
+
+    WhTool_ModUninit();
+    return 0;
+}
+
+#else
+
 //////////////////////////////////////////////////////////////////////////////////
 // Windhawk tool mod implementation for mods which don't need to inject to other
 // processes or hook other functions. Context:
@@ -25288,3 +25318,5 @@ void Wh_ModUninit() {
     WhTool_ModUninit();
     ExitProcess(0);
 }
+
+#endif // DYNAMIC_ISLAND_STANDALONE
