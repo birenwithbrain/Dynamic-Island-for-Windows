@@ -12177,6 +12177,9 @@ void ShowContextMenu(HWND hwnd, POINT screenPoint) {
     HMENU menu = CreatePopupMenu();
     AppendMenuW(menu, MF_STRING, 40, g_manuallyHidden.load() ? L"Show Island" : L"Hide Island");
     AppendMenuW(menu, MF_STRING, 1, L"Dismiss");
+#if defined(DYNAMIC_ISLAND_STANDALONE)
+    AppendMenuW(menu, MF_STRING, 12, L"Exit Dynamic Island");
+#endif
     AppendMenuW(menu, MF_STRING | (g_settings.songRecognition ? 0 : (MF_GRAYED | MF_DISABLED)), 44,
                 L"Identify song");
 
@@ -12436,6 +12439,14 @@ void ShowContextMenu(HWND hwnd, POINT screenPoint) {
             Wh_SetIntValue(L"StripModeOverrideBase", stripSetting);
             LoadSettings();
             g_layoutDirty = true;
+            break;
+        }
+        case 12: {
+#if defined(DYNAMIC_ISLAND_STANDALONE)
+            if (g_stopEvent) {
+                SetEvent(g_stopEvent);
+            }
+#endif
             break;
         }
         case 11: {
@@ -23105,6 +23116,14 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (g_shellHookMessage == 0) g_shellHookMessage = RegisterWindowMessageW(L"SHELLHOOK");
             if (g_taskbarCreatedMessage == 0) g_taskbarCreatedMessage = RegisterWindowMessageW(L"TaskbarCreated");
             RegisterShellHookWindow(hwnd);
+            return 0;
+
+        case WM_CLOSE:
+            // Route close requests through the render loop so it can release
+            // Direct2D, audio endpoints, hooks and the window on its owner thread.
+            if (g_stopEvent) {
+                SetEvent(g_stopEvent);
+            }
             return 0;
 
         case WM_DESTROY:
