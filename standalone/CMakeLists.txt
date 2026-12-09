@@ -24,6 +24,8 @@ target_compile_definitions(DynamicIsland PRIVATE
     _UNICODE
     WIN32_LEAN_AND_MEAN
     NOMINMAX
+    _WIN32_WINNT=0x0A00
+    WINVER=0x0A00
 )
 
 if(MSVC)
