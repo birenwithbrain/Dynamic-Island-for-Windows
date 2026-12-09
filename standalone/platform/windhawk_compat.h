@@ -23,3 +23,4 @@ void Wh_SetIntValue(PCWSTR name, int value);
 
 BOOL Wh_GetModStoragePath(PWSTR buffer, size_t bufferCharacters);
 void Wh_Log(PCWSTR format, ...);
+void Wh_OpenSettings();
