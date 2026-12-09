@@ -7,3 +7,6 @@ desktop-live-overlay.wh.cpp
 
 # Local clang compile-check harness (scripts + build artifacts)
 .kiro-build/
+
+# Local Windhawk compile-check output
+build/windhawk-check/
