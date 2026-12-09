@@ -545,6 +545,7 @@ This branch has received source-level hardening changes, but it has not yet been
 
 #if defined(DYNAMIC_ISLAND_STANDALONE)
 #include "standalone/platform/windhawk_compat.h"
+#include "standalone/platform/composition_backdrop.h"
 #endif
 
 using Microsoft::WRL::ComPtr;
@@ -3619,11 +3620,11 @@ bool ClipUiActiveCached() {
 
 }  // namespace Backdrop
 
-// ── DWM backdrop (#59) ───────────────────────────────────────────────────────
-// Real Windows blur / acrylic, composed by DWM on the GPU: the island never blurs
-// the desktop itself. The accent only applies to a non-layered window, so each pill
-// gets a mouse-transparent window just below the layered island, clipped to the
-// pill's rounded region with accent flag 0x10 so it does not spill past the corners.
+// ── Backdrop surface (#59) ────────────────────────────────────────────────────
+// Standalone uses a Windows.UI.Composition target with a GPU blur effect on a
+// click-through helper HWND. The HWND's window region clips the full Composition
+// surface, so rounded corners no longer depend on legacy Accent policy flags.
+// The Windhawk tool-mod build retains its existing DWM Accent implementation.
 namespace DwmBackdrop {
 
 struct AccentPolicy {
@@ -3658,6 +3659,9 @@ struct Slot {
     bool topMost = false;
     int accentState = -1;
     DWORD accentColor = 0;
+#if defined(DYNAMIC_ISLAND_STANDALONE)
+    std::unique_ptr<CompositionBackdropSurface> composition;
+#endif
 };
 
 Slot g_slots[kMaxPills];
@@ -3701,7 +3705,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_NCHITTEST:
             return HTTRANSPARENT;  // belt-and-braces with WS_EX_TRANSPARENT
         case WM_ERASEBKGND:
-            return 1;  // accent owns the pixels; avoid GDI flash on show/resize
+            return 1;  // Composition owns the pixels; avoid a GDI flash on show/resize
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
@@ -3777,42 +3781,63 @@ void ClearAccent(Slot& s) {
 }
 
 HWND CreateBackdropWindow(HWND owner) {
+    UNREFERENCED_PARAMETER(owner);
     HINSTANCE inst = GetModuleHandleW(nullptr);
     if (!g_classRegistered) {
         WNDCLASSEXW wc = {};
         wc.cbSize = sizeof(wc);
         wc.lpfnWndProc = WndProc;
         wc.hInstance = inst;
-        wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));  // black = clear for accent
+#if !defined(DYNAMIC_ISLAND_STANDALONE)
+        wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+#endif
         wc.lpszClassName = kClassName;
         if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
             return nullptr;
         }
         g_classRegistered = true;
     }
-    // No WS_EX_LAYERED (it would kill the accent); WS_EX_TRANSPARENT passes the mouse.
-    // Unowned (hWndParent = nullptr): In Win32, an owned popup window is strictly forced
-    // above its owner in the z-order upon owner activation. If owned by the island, calling
-    // SetForegroundWindow(island) for the right-click context menu (or Quick Lookup) would
-    // bring the backdrop window in front of the island, completely covering the island's
-    // content (text, icons, album art) with blur/acrylic. Unowned popups stay behind the island.
+
+    // Keep the helper unowned: an owned popup is forced above its owner on
+    // activation and would cover the island's text and artwork.
+#if defined(DYNAMIC_ISLAND_STANDALONE)
+    // A no-redirection layered HWND is a transparent Composition host. The
+    // layered style also makes WS_EX_TRANSPARENT click through to other apps.
+    DWORD exStyle = WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED |
+                    WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
+    if (g_settings.alwaysOnTop) exStyle |= WS_EX_TOPMOST;
+    HWND hwnd = CreateWindowExW(exStyle, kClassName, L"", WS_POPUP, 0, 0, 16, 16,
+                                nullptr, nullptr, inst, nullptr);
+    if (!hwnd) return nullptr;
+    if (!SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA)) {
+        DestroyWindow(hwnd);
+        return nullptr;
+    }
+    return hwnd;
+#else
+    // The legacy Accent path requires a non-layered HWND.
     DWORD exStyle = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
     if (g_settings.alwaysOnTop) exStyle |= WS_EX_TOPMOST;
-    HWND hwnd = CreateWindowExW(exStyle, kClassName, L"", WS_POPUP, 0, 0, 16, 16, nullptr, nullptr,
-                                inst, nullptr);
+    HWND hwnd = CreateWindowExW(exStyle, kClassName, L"", WS_POPUP, 0, 0, 16, 16,
+                                nullptr, nullptr, inst, nullptr);
     if (!hwnd) return nullptr;
     DisableTransitions(hwnd);
     return hwnd;
+#endif
 }
 
 void HideSlot(Slot& s) {
     if (s.hwnd && s.visible) {
-        ClearAccent(s);  // drop GPU blur work while hidden
+#if !defined(DYNAMIC_ISLAND_STANDALONE)
+        ClearAccent(s);  // drop legacy GPU blur work while hidden
+#endif
         ShowWindow(s.hwnd, SW_HIDE);
     }
     s.visible = false;
+#if !defined(DYNAMIC_ISLAND_STANDALONE)
     // Force a fresh accent apply on the next show — DWM can drop it while hidden.
     s.accentState = -1;
+#endif
 }
 
 void HideAll() {
@@ -3822,6 +3847,9 @@ void HideAll() {
 
 void DestroyAll() {
     for (Slot& s : g_slots) {
+#if defined(DYNAMIC_ISLAND_STANDALONE)
+        s.composition.reset();
+#endif
         if (s.hwnd && IsWindow(s.hwnd)) {
             DestroyWindow(s.hwnd);
         }
@@ -3832,6 +3860,10 @@ void DestroyAll() {
         UnregisterClassW(kClassName, GetModuleHandleW(nullptr));
         g_classRegistered = false;
     }
+#if defined(DYNAMIC_ISLAND_STANDALONE)
+    // All DesktopWindowTargets are detached before their dispatcher queue closes.
+    CompositionBackdropSurface::ShutdownRuntime();
+#endif
 }
 
 // Clips the window to the pill; `lift` raises the top so a notch pill gets a flat top.
@@ -3844,8 +3876,8 @@ bool UpdateRegion(Slot& s, int w, int h, int radius, int lift) {
         return false;
     }
 
-    // This is a visible DWM backdrop window. Ask Windows to redraw the new
-    // region, rather than leaving the previous larger accent surface cached.
+    // The helper HWND's native region clips the entire surface. On standalone
+    // this includes the Composition visual; on Windhawk it clips the Accent surface.
     if (SetWindowRgn(s.hwnd, region, TRUE) == 0) {
         DeleteObject(region);  // ownership transfers to Windows only on success
         return false;
@@ -3882,6 +3914,7 @@ void EnsureBehind(HWND island) {
 // Places one backdrop window below `prev`. Only moves it when something changed:
 // per-frame SetWindowPos lags on some Windows 10 builds.
 bool PlaceSlot(Slot& s, HWND prev, int x, int y, int w, int h, int radius, int lift,
+               BackdropMaterial material, const D2D1_COLOR_F& tint, float tintAlpha,
                int accentState, DWORD accentColor, bool wantTopMost) {
     EnsureTopMost(s, wantTopMost);
 
@@ -3897,6 +3930,7 @@ bool PlaceSlot(Slot& s, HWND prev, int x, int y, int w, int h, int radius, int l
     if (moved || !stacked || !wasVisible) {
         UINT flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
         if (stacked) flags |= SWP_NOZORDER;
+        // Show only after the Composition tree (or legacy Accent) is ready.
         if (!SetWindowPos(s.hwnd, prev, x, y, w, h, flags)) {
             return false;
         }
@@ -3908,14 +3942,23 @@ bool PlaceSlot(Slot& s, HWND prev, int x, int y, int w, int h, int radius, int l
         return false;
     }
 
-    // Apply (or refresh) the accent after sizing and clipping. Reapply when
-    // geometry changes so expanded/collapsed transitions resize the DWM
-    // material surface together with the visible island surface.
-    // A pure X/Y move does not change the material. Reapply only when the
-    // backdrop dimensions/clip change or the hidden window is being shown again.
+#if defined(DYNAMIC_ISLAND_STANDALONE)
+    // Material is a retained Composition brush; UpdateMaterial rebuilds the
+    // blur effect only when the Blur/Acrylic mode changes and updates tint only
+    // when its color changes.
+    if (!s.composition) {
+        s.composition = std::make_unique<CompositionBackdropSurface>();
+    }
+    if (!s.composition->Initialize(s.hwnd) ||
+        !s.composition->UpdateMaterial(material == BackdropMaterial::Acrylic, tint, tintAlpha)) {
+        return false;
+    }
+#else
+    // The Windhawk tool-mod build keeps its original Accent material backend.
     if (!ApplyAccent(s, accentState, accentColor, geometryChanged || !wasVisible)) {
         return false;
     }
+#endif
 
     if (!wasVisible) {
         ShowWindow(s.hwnd, SW_SHOWNOACTIVATE);
@@ -3934,10 +3977,21 @@ bool PlaceSlot(Slot& s, HWND prev, int x, int y, int w, int h, int radius, int l
 void Sync(HWND island, POINT origin, const D2D1_RECT_F* rects, const float* radii, int count,
           bool notch, BackdropMaterial material, const D2D1_COLOR_F& tint, float tintAlpha) {
     if (material == BackdropMaterial::None || count <= 0 || !island || !IsWindowVisible(island) ||
-        !Available() || Backdrop::ClipUiActiveCached()) {
+        Backdrop::ClipUiActiveCached()) {
         HideAll();
         return;
     }
+#if defined(DYNAMIC_ISLAND_STANDALONE)
+    if (!CompositionBackdropSurface::InitializeRuntime()) {
+        HideAll();
+        return;
+    }
+#else
+    if (!Available()) {
+        HideAll();
+        return;
+    }
+#endif
     count = std::min(count, kMaxPills);
 
     int state = kAccentEnableBlurBehind;
@@ -4014,12 +4068,14 @@ void Sync(HWND island, POINT origin, const D2D1_RECT_F* rects, const float* radi
         }
     }
     if (unchanged) {
+#if !defined(DYNAMIC_ISLAND_STANDALONE)
         // Accent can still need a refresh after a settings tick that didn't move geometry.
         for (int i = 0; i < count; ++i) {
             if (geom[i].valid && g_slots[i].hwnd) {
                 ApplyAccent(g_slots[i], state, color);
             }
         }
+#endif
         return;
     }
 
@@ -4040,7 +4096,7 @@ void Sync(HWND island, POINT origin, const D2D1_RECT_F* rects, const float* radi
             }
         }
         if (!PlaceSlot(s, prev, geom[i].x, geom[i].y, geom[i].w, geom[i].h, geom[i].radius,
-                       geom[i].lift, state, color, wantTopMost)) {
+                       geom[i].lift, material, tint, tintAlpha, state, color, wantTopMost)) {
             allPlaced = false;
         }
         prev = s.hwnd;
