@@ -2,8 +2,6 @@
 
 #include <DispatcherQueue.h>
 #include <d2d1effects.h>
-#include <windows.graphics.effects.interop.h>
-#include <windows.ui.composition.interop.h>
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.Effects.h>
@@ -18,13 +16,87 @@
 #include <cstdint>
 #include <cwchar>
 
+// Keep the interop declarations local to this translation unit. The Windows
+// SDK's projected declarations vary between SDK revisions; these ABI contracts
+// match the documented WinRT effect and desktop-target interface IIDs.
+namespace ABI {
+namespace Windows {
+namespace Graphics {
+namespace Effects {
+
+typedef interface IGraphicsEffectSource IGraphicsEffectSource;
+
+enum GRAPHICS_EFFECT_PROPERTY_MAPPING {
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_UNKNOWN,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_VECTORX,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_VECTORY,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_VECTORZ,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_VECTORW,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_RECT_TO_VECTOR4,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_RADIANS_TO_DEGREES,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_COLORMATRIX_ALPHA_MODE,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_COLOR_TO_VECTOR3,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_COLOR_TO_VECTOR4
+};
+
+#undef INTERFACE
+#define INTERFACE IGraphicsEffectD2D1Interop
+DECLARE_INTERFACE_IID_(IGraphicsEffectD2D1Interop, IUnknown,
+                       "2FC57384-A068-44D7-A331-30982FCF7177")
+{
+    STDMETHOD(GetEffectId)(GUID* id) PURE;
+    STDMETHOD(GetNamedPropertyMapping)(LPCWSTR name, UINT* index,
+                                       GRAPHICS_EFFECT_PROPERTY_MAPPING* mapping) PURE;
+    STDMETHOD(GetPropertyCount)(UINT* count) PURE;
+    STDMETHOD(GetProperty)(
+        UINT index,
+        winrt::impl::abi_t<winrt::Windows::Foundation::IPropertyValue>** value) PURE;
+    STDMETHOD(GetSource)(UINT index, IGraphicsEffectSource** source) PURE;
+    STDMETHOD(GetSourceCount)(UINT* count) PURE;
+};
+#undef INTERFACE
+
+}  // namespace Effects
+}  // namespace Graphics
+}  // namespace Windows
+}  // namespace ABI
+
+template <>
+inline constexpr winrt::guid winrt::impl::guid_v<ABI::Windows::Graphics::Effects::IGraphicsEffectD2D1Interop>{
+    0x2FC57384, 0xA068, 0x44D7, {0xA3, 0x31, 0x30, 0x98, 0x2F, 0xCF, 0x71, 0x77}};
+
+namespace ABI {
+namespace Windows {
+namespace UI {
+namespace Composition {
+
+#undef INTERFACE
+#define INTERFACE ICompositorDesktopInterop
+DECLARE_INTERFACE_IID_(ICompositorDesktopInterop, IUnknown,
+                       "29E691FA-4567-4DCA-B319-D0F207EB6807")
+{
+    STDMETHOD(CreateDesktopWindowTarget)(HWND hwndTarget, BOOL isTopmost, void** result) PURE;
+    STDMETHOD(EnsureOnThread)(DWORD threadId) PURE;
+};
+#undef INTERFACE
+
+}  // namespace Composition
+}  // namespace UI
+}  // namespace Windows
+}  // namespace ABI
+
+template <>
+inline constexpr winrt::guid winrt::impl::guid_v<ABI::Windows::UI::Composition::ICompositorDesktopInterop>{
+    0x29E691FA, 0x4567, 0x4DCA, {0xB3, 0x19, 0xD0, 0xF2, 0x07, 0xEB, 0x68, 0x07}};
+
 namespace {
 
 namespace wge = winrt::Windows::Graphics::Effects;
 namespace wuc = winrt::Windows::UI::Composition;
 namespace wucd = winrt::Windows::UI::Composition::Desktop;
 namespace awge = ABI::Windows::Graphics::Effects;
-namespace awucd = ABI::Windows::UI::Composition::Desktop;
+namespace awuc = ABI::Windows::UI::Composition;
 
 using PropertyAbi = winrt::impl::abi_t<winrt::Windows::Foundation::IPropertyValue>;
 
@@ -226,9 +298,8 @@ bool CompositionBackdropSurface::Initialize(HWND hwnd) {
     if (impl_->target) return true;
 
     try {
-        auto interop = g_compositor.as<awucd::ICompositorDesktopInterop>();
-        const HRESULT hr = interop->CreateDesktopWindowTarget(
-            hwnd, FALSE, reinterpret_cast<awucd::IDesktopWindowTarget**>(winrt::put_abi(impl_->target)));
+        auto interop = g_compositor.as<awuc::ICompositorDesktopInterop>();
+        const HRESULT hr = interop->CreateDesktopWindowTarget(hwnd, FALSE, winrt::put_abi(impl_->target));
         if (FAILED(hr)) {
             LogCompositionFailure(L"desktop target creation", hr);
             return false;
