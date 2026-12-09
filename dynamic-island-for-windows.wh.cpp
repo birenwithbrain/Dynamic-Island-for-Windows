@@ -10514,6 +10514,10 @@ bool ExtractFirstArray(const std::string& json, const char* key, std::string* ar
     return false;
 }
 
+// HttpPostJson is implemented in the Shazam networking section below.
+HttpResult HttpPostJson(const wchar_t* host, const std::wstring& path, const std::string& body,
+                        const wchar_t* userAgent, const wchar_t* headers);
+
 Outcome LookupGemini(const std::wstring& query, Result* out) {
 #if !defined(DYNAMIC_ISLAND_STANDALONE)
     (void)query; (void)out;
@@ -10588,7 +10592,28 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
 // Gemini is the sole Quick Lookup provider. Search grounding is enabled for
 // current information; a missing key or network/API failure is not cached.
 Outcome LookupText(const std::wstring& query, Result* out) {
+#if defined(DYNAMIC_ISLAND_STANDALONE)
     return LookupGemini(query, out);
+#else
+    // Keep the original Windhawk-hosted build functional; the local text-file
+    // API-key convention is specific to the standalone executable.
+    const bool singleWord = query.find(L' ') == std::wstring::npos;
+    bool anyFailed = false;
+    auto attempt = [&](Outcome outcome) -> bool {
+        if (outcome == Outcome::Found) return true;
+        if (outcome == Outcome::Failed) anyFailed = true;
+        return false;
+    };
+    if (singleWord) {
+        if (attempt(LookupWiktionary(query, out))) return Outcome::Found;
+        if (attempt(LookupDictionary(query, out))) return Outcome::Found;
+        if (attempt(LookupWikipedia(query, out))) return Outcome::Found;
+    } else {
+        if (attempt(LookupWikipedia(query, out))) return Outcome::Found;
+        if (attempt(LookupWiktionary(query, out))) return Outcome::Found;
+    }
+    return anyFailed ? Outcome::Failed : Outcome::NotFound;
+#endif
 }
 
 // ---- publishing ---------------------------------------------------------------------
