@@ -10526,18 +10526,31 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
     std::string apiKey;
     if (!ReadGeminiApiKey(&apiKey)) return Outcome::Failed;
 
-    const std::string body =
+    const std::string prompt =
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":" +
+        JsonQuoteUtf8(query) +
+        "}]}],\"generationConfig\":{\"temperature\":1.0,\"maxOutputTokens\":512}}";
+    const std::string groundedBody =
         "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":" +
         JsonQuoteUtf8(query) +
         "}]}],\"tools\":[{\"google_search\":{}}],"
         "\"generationConfig\":{\"temperature\":1.0,\"maxOutputTokens\":512}}";
-    const std::wstring path = L"/v1beta/models/gemini-2.5-flash:generateContent";
+    const std::wstring path = L"/v1beta/models/gemini-3.8-flash:generateContent";
     const std::wstring headers =
         L"Content-Type: application/json; charset=utf-8\r\nX-Goog-Api-Key: " +
         std::wstring(apiKey.begin(), apiKey.end()) + L"\r\n";
-    const HttpResult response = HttpPostJson(
-        L"generativelanguage.googleapis.com", path, body,
+    HttpResult response = HttpPostJson(
+        L"generativelanguage.googleapis.com", path, groundedBody,
         L"DynamicIslandForWindows/1.0 QuickLookup", headers.c_str());
+    bool isGrounded = response.ok && response.status == 200;
+    // Google Search grounding is not enabled on every free-tier project.
+    // If the provider rejects the tool, retry plain Gemini instead of failing lookup.
+    if (!isGrounded && response.ok &&
+        (response.status == 400 || response.status == 403 || response.status == 404)) {
+        response = HttpPostJson(
+            L"generativelanguage.googleapis.com", path, prompt,
+            L"DynamicIslandForWindows/1.0 QuickLookup", headers.c_str());
+    }
     if (!response.ok || response.status != 200) return Outcome::Failed;
 
     std::string candidates;
@@ -10554,14 +10567,14 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
 
     Result result;
     result.title = query;
-    result.subtitle = L"Gemini 2.5 Flash · Google Search";
+    result.subtitle = isGrounded ? L"Gemini 3.8 Flash · Google Search" : L"Gemini 3.8 Flash";
     result.body = ClipToChars(answer, kMaxBodyChars);
     result.source = L"Gemini";
 
     // Google Search grounding metadata includes source URLs. Keep a small,
     // readable set in the existing secondary-text area so attribution is visible.
     std::string groundingChunks;
-    if (ExtractFirstArray(response.body, "groundingChunks", &groundingChunks)) {
+    if (isGrounded && ExtractFirstArray(response.body, "groundingChunks", &groundingChunks)) {
         const auto chunks = SplitJsonObjectArray(groundingChunks);
         std::vector<std::wstring> sources;
         for (const auto& chunk : chunks) {
