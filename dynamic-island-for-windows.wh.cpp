@@ -10686,7 +10686,7 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
         std::string errorMessageRaw;
         if (ExtractJsonStringField(response.body, "message", &errorMessageRaw) &&
             !errorMessageRaw.empty()) {
-            const std::wstring errorMessage = LyricsCache::Utf8ToWide(JsonStringUnescape(errorMessageRaw));
+            const std::wstring errorMessage = JsonStringUnescape(errorMessageRaw);
             Wh_Log(L"Quick Lookup Gemini: provider error HTTP=%u: %s",
                    response.status, errorMessage.c_str());
         } else {
