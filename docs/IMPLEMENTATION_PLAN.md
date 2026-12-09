@@ -30,7 +30,7 @@ Committed on the branch:
 
 Still to do:
 - Remove remaining dormant implementation code for the excluded modules, safely and in small reviewable changes.
-- Fix or confirm notification permission acquisition on the UI thread.
+- **Release blocker:** move `UserNotificationListener::RequestAccessAsync()` off the MTA notification worker and onto the UI thread using a non-blocking completion handler. Microsoft documents this UI-thread requirement; notifications remain unvalidated until this is done.
 - Audit visualizer and Shazam audio capture lifecycles.
 - Review all worker shutdown and network cancellation paths.
 - Reconcile the embedded Windhawk README/settings and all documentation with final behavior.
@@ -79,5 +79,5 @@ Still to do:
 - `security-audit` exists from `main`; `main` has not been modified.
 - Security baseline, implementation plan, and standalone architecture note are committed.
 - Weather, Shazam, HTTP boundaries, and several excluded feature activation paths have been hardened.
-- No Windows build or runtime validation has been performed yet.
+- A standard-library source-contract suite is included at `tests/test_source_contract.py` (run with `python -m unittest discover -s tests -v`).\n- No Windows build or runtime validation has been performed yet.
 - The standalone directory currently contains architecture documentation only, not an executable project.
