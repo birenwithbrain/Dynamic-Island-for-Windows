@@ -10414,39 +10414,73 @@ Outcome LookupWiktionary(const std::wstring& word, Result* out) {
 }
 
 // ---- Gemini Quick Lookup ----------------------------------------------------------
-// The key is deliberately read from a local text file beside the standalone app:
-// <exe folder>\config\gemini_api_key.txt. It is never logged or persisted by the app.
+// Search beside the EXE first, then support the original config subfolder layout.
+// The key is never logged or persisted by the app.
 #if defined(DYNAMIC_ISLAND_STANDALONE)
 bool ReadGeminiApiKey(std::string* key) {
     if (!key) return false;
     wchar_t exePath[MAX_PATH]{};
     const DWORD length = GetModuleFileNameW(nullptr, exePath, ARRAYSIZE(exePath));
-    if (length == 0 || length >= ARRAYSIZE(exePath)) return false;
-    std::wstring path(exePath, length);
-    const size_t slash = path.find_last_of(L"\\/");
-    if (slash == std::wstring::npos) return false;
-    path.resize(slash + 1);
-    path += L"config\\gemini_api_key.txt";
+    if (length == 0 || length >= ARRAYSIZE(exePath)) {
+        Wh_Log(L"Gemini: unable to resolve executable path (error %lu)", GetLastError());
+        return false;
+    }
 
-    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return false;
+    std::wstring exeDirectory(exePath, length);
+    const size_t slash = exeDirectory.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) {
+        Wh_Log(L"Gemini: executable path has no directory");
+        return false;
+    }
+    exeDirectory.resize(slash + 1);
+
+    // The beside-EXE file takes priority when both copies exist.
+    const std::wstring candidatePaths[] = {
+        exeDirectory + L"gemini_api_key.txt",
+        exeDirectory + L"config\\gemini_api_key.txt"
+    };
+    HANDLE file = INVALID_HANDLE_VALUE;
+    for (const auto& candidate : candidatePaths) {
+        file = CreateFileW(candidate.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+            Wh_Log(L"Gemini: API key file opened successfully");
+            break;
+        }
+    }
+    if (file == INVALID_HANDLE_VALUE) {
+        Wh_Log(L"Gemini: API key file not found beside EXE or in config folder (error %lu)",
+               GetLastError());
+        return false;
+    }
+
     char buffer[4097]{};
-    DWORD read = 0;
-    const BOOL ok = ReadFile(file, buffer, 4096, &read, nullptr);
+    DWORD bytesRead = 0;
+    const BOOL ok = ReadFile(file, buffer, 4096, &bytesRead, nullptr);
     CloseHandle(file);
-    if (!ok || read == 0 || read > 4096) return false;
-    key->assign(buffer, read);
+    if (!ok || bytesRead == 0 || bytesRead > 4096) {
+        Wh_Log(L"Gemini: API key file could not be read or was empty");
+        return false;
+    }
+
+    key->assign(buffer, bytesRead);
     while (!key->empty() && (key->back() == '\r' || key->back() == '\n' ||
                              key->back() == ' ' || key->back() == '\t')) key->pop_back();
     size_t first = 0;
     while (first < key->size() && ((*key)[first] == ' ' || (*key)[first] == '\t' ||
                                    (*key)[first] == '\r' || (*key)[first] == '\n')) ++first;
     if (first) key->erase(0, first);
-    if (key->empty()) return false;
+    if (key->empty()) {
+        Wh_Log(L"Gemini: API key file contains no key");
+        return false;
+    }
     for (unsigned char c : *key) {
         if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-              (c >= '0' && c <= '9') || c == '_' || c == '-')) return false;
+              (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+            key->clear();
+            Wh_Log(L"Gemini: API key file contains invalid characters");
+            return false;
+        }
     }
     return true;
 }
