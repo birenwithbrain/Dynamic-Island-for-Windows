@@ -1,6 +1,3 @@
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-
 #include <windows.h>
 #include <d2d1.h>
 #include <d2d1helper.h>
@@ -10,6 +7,7 @@
 #include <wrl/client.h>
 
 #include <cwchar>
+#include <iterator>
 
 using Microsoft::WRL::ComPtr;
 
@@ -140,10 +138,10 @@ void DrawIsland(HWND hwnd)
         DiscardDeviceResources();
 }
 
-void ShowExitMenu(HWND hwnd, LPARAM position)
+void ShowExitMenu(HWND hwnd, int screenX, int screenY)
 {
-    POINT cursor{ GET_X_LPARAM(position), GET_Y_LPARAM(position) };
-    if (cursor.x == -1 && cursor.y == -1)
+    POINT cursor{ screenX, screenY };
+    if (screenX == -1 && screenY == -1)
         GetCursorPos(&cursor);
 
     HMENU menu = CreatePopupMenu();
@@ -193,8 +191,15 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         return MA_NOACTIVATE;
 
     case WM_RBUTTONUP:
+    {
+        POINT cursor{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        ClientToScreen(hwnd, &cursor);
+        ShowExitMenu(hwnd, cursor.x, cursor.y);
+        return 0;
+    }
+
     case WM_CONTEXTMENU:
-        ShowExitMenu(hwnd, lParam);
+        ShowExitMenu(hwnd, GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
         return 0;
 
     case WM_DESTROY:
