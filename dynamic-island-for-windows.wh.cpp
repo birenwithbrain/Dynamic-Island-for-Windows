@@ -425,12 +425,12 @@ We love community contributions! To ensure high-quality updates, please follow t
   - ShowMetricText: false
     $name: Show labels in metric chips
     $description: Adds text labels (like "CPU") inside the game overlay bars.
-  - Weather: true
+  - Weather: false
     $name: Weather module
-    $description: Shows the weather on the right side of the pill. Turn off to only show the clock.
+    $description: Opt in to weather. Requires a city entered below; no IP-based location lookup is used.
   - WeatherCity: ""
-    $name: Weather City (Optional)
-    $description: Enter your city (e.g. London). Leave blank to use auto IP geolocation.
+    $name: Weather City (Required when weather is enabled)
+    $description: Enter a city (e.g. London). Weather requests are skipped when this is blank.
   - WeatherFahrenheit: false
     $name: Use Fahrenheit
     $description: Display weather temperature and wind speed in imperial units.
@@ -549,9 +549,9 @@ We love community contributions! To ensure high-quality updates, please follow t
   - GameOverlayCompact: false
     $name: Game overlay - compact size
     $description: Shrink the game overlay to a narrow strip that fits neatly inside the taskbar area.
-  - SongRecognition: true
+  - SongRecognition: false
     $name: Song recognition (Shazam)
-    $description: Press the song recognition shortcut (Shortcuts tab) to listen for a few seconds and identify the song. Only an audio fingerprint (frequency peaks, never a recording) is sent to Shazam, and only when you trigger it.
+    $description: Off by default. Enable to use the shortcut (Shortcuts tab). A locally generated audio fingerprint is sent to Shazam only after you trigger recognition.
   - SongRecognitionSource: system
     $name: Song recognition - audio source
     $description: What to listen to. System audio hears whatever your speakers or headphones play. Microphone hears music playing around you.
@@ -1257,7 +1257,7 @@ struct Settings {
     UINT lookupVk = VK_SPACE;
 
     // Song recognition (Shazam)
-    bool songRecognition = true;
+    bool songRecognition = false;
     bool songIdUseMic = false;
     int songIdSeconds = 8;
     UINT songIdModifiers = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
@@ -1270,7 +1270,7 @@ struct Settings {
     float pillOpacity = 0.96f;
     bool gameOverlay = false;
     bool showMetricText = true;
-    bool weather = true;
+    bool weather = false;
     std::wstring weatherCity;
     bool weatherFahrenheit = false;
     bool lyrics = false;
@@ -6942,48 +6942,6 @@ void PushAudioChunks(BYTE* data, UINT32 frames, WAVEFORMATEX* format) {
 }
 
 // --- Weather Fetching Helpers ---
-std::string HttpGet(const wchar_t* host, const wchar_t* path, bool https = true) {
-    std::string response;
-    HINTERNET hSession = WinHttpOpen(L"DynamicIsland/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!hSession) {
-        Wh_Log(L"Weather HttpGet: WinHttpOpen failed with error %lu", GetLastError());
-        return response;
-    }
-
-    HINTERNET hConnect = WinHttpConnect(hSession, host, https ? INTERNET_DEFAULT_HTTPS_PORT : INTERNET_DEFAULT_HTTP_PORT, 0);
-    if (hConnect) {
-        HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, https ? WINHTTP_FLAG_SECURE : 0);
-        if (hRequest) {
-            if (WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-                WinHttpReceiveResponse(hRequest, nullptr)) {
-                DWORD size = 0;
-                DWORD downloaded = 0;
-                do {
-                    if (WinHttpQueryDataAvailable(hRequest, &size) && size > 0) {
-                        std::vector<char> buffer(size + 1);
-                        if (WinHttpReadData(hRequest, buffer.data(), size, &downloaded)) {
-                            buffer[downloaded] = '\0';
-                            response.append(buffer.data());
-                        } else {
-                            Wh_Log(L"Weather HttpGet: WinHttpReadData failed with error %lu", GetLastError());
-                        }
-                    }
-                } while (size > 0);
-            } else {
-                Wh_Log(L"Weather HttpGet: WinHttpSendRequest/ReceiveResponse failed with error %lu", GetLastError());
-            }
-            WinHttpCloseHandle(hRequest);
-        } else {
-            Wh_Log(L"Weather HttpGet: WinHttpOpenRequest failed with error %lu", GetLastError());
-        }
-        WinHttpCloseHandle(hConnect);
-    } else {
-        Wh_Log(L"Weather HttpGet: WinHttpConnect failed with error %lu", GetLastError());
-    }
-    WinHttpCloseHandle(hSession);
-    return response;
-}
-
 // HTTP GET that distinguishes "the server answered" from "the transport failed".
 // HttpGet() above returns an empty string for both, which is why a lyrics cache
 // cannot be built on it: a dropped connection would look like "no lyrics".
@@ -7115,7 +7073,7 @@ DWORD WINAPI WeatherThreadProc(void*) {
     while (WaitForSingleObject(g_stopEvent, 0) == WAIT_TIMEOUT) {
         std::wstring cityOverride;
         bool isFahrenheit = false;
-        bool weatherEnabled = true;
+        bool weatherEnabled = false;
         {
             // g_settingsMutex, not g_stateMutex: all three values below live in
             // g_settings, so the old g_stateMutex here guarded nothing and left
@@ -7131,16 +7089,27 @@ DWORD WINAPI WeatherThreadProc(void*) {
             continue;
         }
 
-        std::wstring url = L"/?format=j1";
-        if (!cityOverride.empty()) {
-            const std::wstring encodedCity = PercentEncodeUtf8(cityOverride);
-            if (!encodedCity.empty()) {
-                url = L"/" + encodedCity + L"?format=j1";
-            }
+        // Do not let wttr.in infer a location from the user's IP address.
+        // Weather only runs for a city the user entered explicitly.
+        if (cityOverride.empty()) {
+            Wh_Log(L"Weather: no city configured; skipping network request.");
+            WaitForSingleObject(g_stopEvent, 2000);
+            continue;
         }
 
-        Wh_Log(L"Weather: Requesting weather from wttr.in/host: wttr.in, path: %s", url.c_str());
-        std::string wRes = HttpGet(L"wttr.in", url.c_str(), true);
+        const std::wstring encodedCity = PercentEncodeUtf8(cityOverride);
+        if (encodedCity.empty()) {
+            Wh_Log(L"Weather: configured city could not be encoded; skipping request.");
+            WaitForSingleObject(g_stopEvent, 2000);
+            continue;
+        }
+
+        const std::wstring url = L"/" + encodedCity + L"?format=j1";
+        Wh_Log(L"Weather: Requesting explicitly configured city from wttr.in, path: %s", url.c_str());
+        const HttpResult weatherResponse = HttpGetEx(L"wttr.in", url.c_str(), true, L"DynamicIsland/1.0");
+        std::string wRes = (weatherResponse.ok && weatherResponse.status == 200)
+                               ? weatherResponse.body
+                               : std::string();
 
         bool weatherCommitted = false;
 
@@ -7267,7 +7236,7 @@ DWORD WINAPI WeatherThreadProc(void*) {
                 g_state.weather.lastUpdated = NowSeconds();
             }
         } else {
-            Wh_Log(L"Weather: HttpGet returned empty response.");
+            Wh_Log(L"Weather: bounded HTTP request failed or returned a non-200 status.");
         }
 
         // Retry soon after a failure instead of leaving the dashboard empty for
