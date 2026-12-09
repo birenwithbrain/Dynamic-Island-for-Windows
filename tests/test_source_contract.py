@@ -13,6 +13,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_PATH = ROOT / "dynamic-island-for-windows.wh.cpp"
 BUILD_SCRIPT_PATH = ROOT / "scripts" / "build-windhawk.ps1"
+COMPOSITION_BACKDROP_PATH = ROOT / "standalone" / "platform" / "composition_backdrop.cpp"
+STANDALONE_CMAKE_PATH = ROOT / "standalone" / "CMakeLists.txt"
 
 
 class SourceContractTests(unittest.TestCase):
@@ -21,6 +23,8 @@ class SourceContractTests(unittest.TestCase):
         cls.source = SOURCE_PATH.read_text(encoding="utf-8")
         cls.lines = cls.source.splitlines()
         cls.build_script = BUILD_SCRIPT_PATH.read_text(encoding="utf-8")
+        cls.composition_backdrop = COMPOSITION_BACKDROP_PATH.read_text(encoding="utf-8")
+        cls.standalone_cmake = STANDALONE_CMAKE_PATH.read_text(encoding="utf-8")
 
     def test_weather_and_shazam_are_opt_in_by_default(self):
         self.assertRegex(self.source, r"(?m)^\s*- Weather:\s*false\s*$")
@@ -184,6 +188,29 @@ class SourceContractTests(unittest.TestCase):
         self.assertLess(place.index("ApplyAccent("), place.index("ShowWindow("))
         self.assertIn("geometryChanged || !wasVisible", place)
         self.assertNotIn("moved || regionChanged || !wasVisible", place)
+
+    def test_standalone_backdrop_uses_composition_blur_and_tint(self):
+        self.assertIn("CreateDesktopWindowTarget", self.composition_backdrop)
+        self.assertIn("CreateBackdropBrush", self.composition_backdrop)
+        self.assertIn("CreateEffectFactory", self.composition_backdrop)
+        self.assertIn("GaussianBlurEffect", self.composition_backdrop)
+        self.assertIn("CreateColorBrush", self.composition_backdrop)
+        self.assertIn("SetWindowRgn(s.hwnd, region, TRUE)", self.source)
+        self.assertIn("CompositionBackdropSurface::ShutdownRuntime()", self.source)
+
+        place_start = self.source.index("bool PlaceSlot(Slot& s")
+        place_end = self.source.index("// Called after every presented frame", place_start)
+        place = self.source[place_start:place_end]
+        standalone_branch = place[place.index("#if defined(DYNAMIC_ISLAND_STANDALONE)"):
+                                  place.index("#else", place.index("#if defined(DYNAMIC_ISLAND_STANDALONE)"))]
+        self.assertIn("s.composition->Initialize(s.hwnd)", standalone_branch)
+        self.assertIn("s.composition->UpdateMaterial", standalone_branch)
+        self.assertNotIn("ApplyAccent(", standalone_branch)
+
+    def test_standalone_cmake_links_composition_dependencies(self):
+        self.assertIn("platform/composition_backdrop.cpp", self.standalone_cmake)
+        self.assertIn("coremessaging", self.standalone_cmake)
+        self.assertIn("uuid", self.standalone_cmake)
 
     def test_mouse_hook_is_gated_to_parked_unhide_behavior(self):
         self.assertIn("g_autoHiddenParked.load(std::memory_order_relaxed)", self.source)
