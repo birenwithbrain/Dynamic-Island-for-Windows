@@ -19,7 +19,7 @@ The baseline source was 25,860 lines and had blob SHA `21956744a23f11d8f003ee9ff
 - The clipboard change listener, File Tray OLE drop registration, File Tray startup restore, `WM_DROPFILES` path, `WM_CLIPBOARDUPDATE` path, `WM_DEVICECHANGE` alert path, and removed context-menu actions are detached.
 - Quick Lookup opens empty instead of automatically reading clipboard content. Explicit Ctrl+V paste remains user initiated.
 - The calendar dashboard has been removed from the active dashboard tab lists.
-- Progress polling, microphone/webcam ConsentStore enumeration, and the Caps/NumLock low-level keyboard hook and worker thread have been removed.
+- Progress polling, microphone/webcam ConsentStore enumeration, and the Caps/NumLock low-level keyboard hook and worker thread have been removed. The low-level mouse hook remains only while the island is parked and unhide-on-hover is enabled; it checks the pointer against the island's dock rectangle and posts a wake message.
 
 ## Network services in the selected feature set
 
@@ -48,7 +48,7 @@ Weather and Shazam are opt-in. Shazam defaults to system loopback audio; microph
 Some removed modules still have dormant data structures, drawing routines, or helper code in the original large source file. The branch disables their settings and removes key event registrations/activation paths, but this is not yet a complete physical deletion of every unused code path. Continue dead-code removal only after checking all references and preserving the selected modules.
 
 Additional items still requiring implementation or validation:
-- Confirm and, if needed, correct notification listener permission acquisition so the request is made on the UI thread.
+- **Known release blocker:** `NotificationThreadProc` currently calls `UserNotificationListener::RequestAccessAsync().get()` from its MTA worker. Microsoft requires this permission request to originate on the UI thread. The request flow has not yet been refactored; notifications are not release-validated. See [Microsoft's notification listener guidance](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/notification-listener).
 - Review microphone-source Shazam consent and make the consent choice unmistakable.
 - Verify visualizer audio capture starts only when a visible feature needs it and stops promptly when not needed.
 - Check cancellation behavior for WinHTTP operations and long-running feature workers.
@@ -57,6 +57,6 @@ Additional items still requiring implementation or validation:
 - Test network-offline mode, denied notification permission, feature opt-in/opt-out, clean shutdown, cache deletion, update, and uninstall.
 - Record the exact source commit and build artifact hash.
 
-## Review conclusion
+## Source-contract checks\n\nA standard-library test file is included at `tests/test_source_contract.py`. Run `python -m unittest discover -s tests -v` from the repository root. These checks guard selected source invariants; they are not a C++ build or runtime security test.\n\n## Review conclusion
 
-The source changes reduce unnecessary network, clipboard, registry, keyboard-hook, and background polling behavior in the selected branch. No claim of completed hardening, compile success, runtime correctness, or malware-free status is made until the remaining implementation work and Windows validation are complete.
+The source changes reduce unnecessary network, clipboard, registry, keyboard-hook, and background polling behavior in the selected branch. The retained mouse hook is narrowly gated to the parked-island hover wake behavior. No claim of completed hardening, compile success, runtime correctness, or malware-free status is made until the remaining implementation work and Windows validation are complete.
