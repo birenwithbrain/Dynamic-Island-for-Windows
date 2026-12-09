@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(DynamicIslandStandalone
-    VERSION 0.1.0
-    DESCRIPTION "Native Windows Dynamic Island application"
+    VERSION 1.4.0
+    DESCRIPTION "Standalone native Windows host for Dynamic Island"
     LANGUAGES CXX
 )
 
@@ -10,16 +10,23 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Link the MSVC runtime statically for a self-contained preview executable.
 if(MSVC)
+    # Keep the app independent of a separate MSVC runtime installation.
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
 add_executable(DynamicIsland WIN32
-    app/main.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../dynamic-island-for-windows.wh.cpp
+    platform/windhawk_compat.cpp
+)
+
+target_include_directories(DynamicIsland PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/..
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform
 )
 
 target_compile_definitions(DynamicIsland PRIVATE
+    DYNAMIC_ISLAND_STANDALONE=1
     UNICODE
     _UNICODE
     WIN32_LEAN_AND_MEAN
@@ -30,16 +37,32 @@ target_compile_definitions(DynamicIsland PRIVATE
 
 if(MSVC)
     target_compile_options(DynamicIsland PRIVATE
-        /W4
+        /W3
         /permissive-
         /EHsc
         /utf-8
+        /Zc:__cplusplus
     )
 endif()
 
 target_link_libraries(DynamicIsland PRIVATE
+    ole32
+    oleaut32
+    shcore
     d2d1
     dwrite
     dwmapi
+    gdi32
     user32
+    shell32
+    runtimeobject
+    windowsapp
+    windowscodecs
+    setupapi
+    winhttp
+    pdh
+    winmm
+    uiautomationcore
+    advapi32
+    propsys
 )
