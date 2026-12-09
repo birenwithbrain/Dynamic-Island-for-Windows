@@ -10478,26 +10478,37 @@ std::string JsonQuoteUtf8(const std::wstring& value) {
 }
 
 bool ExtractFirstArray(const std::string& json, const char* key, std::string* arrayOut) {
-    if (!arrayOut) return false;
-    const std::string marker = std::string("\"") + key + "\":[";
-    const size_t markerPos = json.find(marker);
-    if (markerPos == std::string::npos) return false;
-    const size_t start = markerPos + marker.size() - 1;
+    if (!arrayOut || !key) return false;
+    const std::string marker = std::string("\"") + key + "\"";
+    size_t pos = json.find(marker);
+    if (pos == std::string::npos) return false;
+    pos += marker.size();
+    auto skipSpace = [&](size_t& p) {
+        while (p < json.size() && (json[p] == ' ' || json[p] == '\\n' ||
+               json[p] == '\\r' || json[p] == '\\t')) ++p;
+    };
+    skipSpace(pos);
+    if (pos >= json.size() || json[pos++] != ':') return false;
+    skipSpace(pos);
+    if (pos >= json.size() || json[pos] != '[') return false;
+    const size_t arrayStart = pos;
     int depth = 0;
     bool inString = false, escaped = false;
-    for (size_t i = start; i < json.size(); ++i) {
+    for (size_t i = arrayStart; i < json.size(); ++i) {
         const char c = json[i];
         if (inString) {
             if (escaped) escaped = false;
-            else if (c == '\\') escaped = true;
+            else if (c == '\\\\') escaped = true;
             else if (c == '"') inString = false;
             continue;
         }
         if (c == '"') inString = true;
         else if (c == '[') ++depth;
-        else if (c == ']' && --depth == 0) {
-            *arrayOut = json.substr(start, i - start + 1);
-            return true;
+        else if (c == ']') {
+            if (--depth == 0) {
+                *arrayOut = json.substr(arrayStart, i - arrayStart + 1);
+                return true;
+            }
         }
     }
     return false;
