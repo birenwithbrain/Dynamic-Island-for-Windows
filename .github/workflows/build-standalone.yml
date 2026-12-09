@@ -5,6 +5,7 @@ on:
     branches:
       - security-audit
       - feature/gemini-quick-lookup
+      - fix/gemini-quick-lookup-isolation
     paths:
       - "standalone/**"
       - "dynamic-island-for-windows.wh.cpp"
