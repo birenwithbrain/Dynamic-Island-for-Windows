@@ -3824,15 +3824,25 @@ void DestroyAll() {
 }
 
 // Clips the window to the pill; `lift` raises the top so a notch pill gets a flat top.
-void UpdateRegion(Slot& s, int w, int h, int radius, int lift) {
-    if (s.radius == radius && s.lift == lift && s.w == w && s.h == h) return;
+bool UpdateRegion(Slot& s, int w, int h, int radius, int lift) {
+    if (s.radius == radius && s.lift == lift && s.w == w && s.h == h) return true;
+
     const int diameter = radius * 2;
     HRGN region = CreateRoundRectRgn(0, -lift, w + 1, h + 1, diameter, diameter);
-    if (region && SetWindowRgn(s.hwnd, region, FALSE) == 0) {
-        DeleteObject(region);  // the system owns it only when SetWindowRgn succeeds
+    if (!region) {
+        return false;
     }
+
+    // This is a visible DWM backdrop window. Ask Windows to redraw the new
+    // region, rather than leaving the previous larger accent surface cached.
+    if (SetWindowRgn(s.hwnd, region, TRUE) == 0) {
+        DeleteObject(region);  // ownership transfers to Windows only on success
+        return false;
+    }
+
     s.radius = radius;
     s.lift = lift;
+    return true;
 }
 
 void EnsureTopMost(Slot& s, bool wantTopMost) {
@@ -3860,23 +3870,40 @@ void EnsureBehind(HWND island) {
 
 // Places one backdrop window below `prev`. Only moves it when something changed:
 // per-frame SetWindowPos lags on some Windows 10 builds.
-void PlaceSlot(Slot& s, HWND prev, int x, int y, int w, int h, int radius, int lift,
+bool PlaceSlot(Slot& s, HWND prev, int x, int y, int w, int h, int radius, int lift,
                bool wantTopMost) {
     EnsureTopMost(s, wantTopMost);
-    UpdateRegion(s, w, h, radius, lift);
+
     const bool moved = x != s.x || y != s.y || w != s.w || h != s.h;
     const bool stacked = GetWindow(prev, GW_HWNDNEXT) == s.hwnd;
-    if (moved || !stacked || !s.visible) {
+    const bool wasVisible = s.visible;
+
+    // Resize/reposition first. Applying a new region against the old window
+    // bounds can leave the DWM accent showing the previous, larger silhouette.
+    if (moved || !stacked || !wasVisible) {
         UINT flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
         if (stacked) flags |= SWP_NOZORDER;
-        if (!s.visible) flags |= SWP_SHOWWINDOW;
-        SetWindowPos(s.hwnd, prev, x, y, w, h, flags);
+        if (!SetWindowPos(s.hwnd, prev, x, y, w, h, flags)) {
+            return false;
+        }
     }
+
+    // Apply the clip only after the HWND has its final dimensions. Keep the
+    // previous cached geometry on failure so Sync retries on the next frame.
+    if (!UpdateRegion(s, w, h, radius, lift)) {
+        return false;
+    }
+
+    if (!wasVisible) {
+        ShowWindow(s.hwnd, SW_SHOWNOACTIVATE);
+    }
+
     s.x = x;
     s.y = y;
     s.w = w;
     s.h = h;
     s.visible = true;
+    return true;
 }
 
 // Called after every presented frame with the island's screen origin and its pills
@@ -3986,8 +4013,31 @@ void Sync(HWND island, POINT origin, const D2D1_RECT_F* rects, const float* radi
             if (!s.hwnd) continue;
         }
         ApplyAccent(s, state, color);
-        PlaceSlot(s, prev, geom[i].x, geom[i].y, geom[i].w, geom[i].h, geom[i].radius,
-                  geom[i].lift, wantTopMost);
+        if (!PlaceSlot(s, prev, geom[i].x, geom[i].y, geom[i].w, geom[i].h, geom[i].radius,
+                       geom[i].lift, wantTopMost)) {
+            // Do not mark a partially applied backdrop frame as synchronized.
+            // The next render pass will retry the failed HWND update.
+            g_lastSync = {};
+            prev = s.hwnd;
+            for (int j = i + 1; j < count; ++j) {
+                Slot& next = g_slots[j];
+                if (!geom[j].valid) {
+                    HideSlot(next);
+                    continue;
+                }
+                if (!next.hwnd) {
+                    next.hwnd = CreateBackdropWindow(island);
+                    next.topMost = wantTopMost;
+                    if (!next.hwnd) continue;
+                }
+                ApplyAccent(next, state, color);
+                PlaceSlot(next, prev, geom[j].x, geom[j].y, geom[j].w, geom[j].h,
+                          geom[j].radius, geom[j].lift, wantTopMost);
+                prev = next.hwnd;
+            }
+            for (int j = count; j < kMaxPills; ++j) HideSlot(g_slots[j]);
+            return;
+        }
         prev = s.hwnd;
     }
     for (int i = count; i < kMaxPills; ++i) HideSlot(g_slots[i]);
