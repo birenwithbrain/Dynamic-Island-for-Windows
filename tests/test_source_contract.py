@@ -44,8 +44,8 @@ class SourceContractTests(unittest.TestCase):
         self.assertIn('L"amp.shazam.com"', self.source)
 
     def test_shazam_payload_does_not_claim_a_fake_location(self):
-        self.assertIn('"timezone":"Etc/UTC"', self.source)
-        self.assertIn('"geolocation":{}', self.source)
+        self.assertIn('\\"timezone\\":\\"Etc/UTC\\"', self.source)
+        self.assertIn('\\"geolocation\\":{}', self.source)
         self.assertNotIn('"latitude":45.0', self.source)
         self.assertNotIn('"longitude":2.0', self.source)
         self.assertNotIn('Europe/Paris', self.source)
