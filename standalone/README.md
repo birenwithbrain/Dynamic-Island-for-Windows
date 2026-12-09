@@ -1,19 +1,19 @@
 # Standalone Windows Application
 
-This is a separate native Windows application. It does not load into Windhawk and does not use the Windhawk mod host.
+This is the native Windows host for the original Dynamic Island implementation. It does not load into Windhawk and does not use the Windhawk mod host.
 
-## Current prototype
+## Porting strategy
 
-The first native shell is a small always-on-top overlay with a live clock. It validates the standalone window, rendering, timer, and Windows build pipeline before feature migration.
+The original source already contains the island renderer, interaction model, media-session handling, audio visualizer, weather, lyrics, hardware sampling, notifications, Bluetooth watcher, Shazam recognition, and Quick Lookup. Rather than rebuilding those behaviours from scratch or replacing the design with a simplified widget, standalone mode compiles that implementation directly and supplies native equivalents for the small Windhawk host API surface.
 
-The preview currently supports:
-- Native Win32 application entry point and message loop.
-- Direct2D and DirectWrite rendering.
-- Always-on-top, non-activating overlay window.
-- Live local clock.
-- Right-click menu to exit.
+The standalone compatibility layer provides:
+- Per-user settings in `%LOCALAPPDATA%\DynamicIsland\settings.ini`.
+- Persistent interaction overrides in `%LOCALAPPDATA%\DynamicIsland\state.ini`.
+- A mod-storage equivalent in `%LOCALAPPDATA%\DynamicIsland\Storage`.
+- Debug logging through the Windows debugger output.
+- A native `wWinMain` entry point that starts the existing render and feature threads and shuts them down when the island window closes.
 
-This is a foundation build, not the complete Dynamic Island feature set. Media, weather, lyrics, visualizer, hardware telemetry, notifications, Bluetooth, Shazam, and manual lookup still need to be ported and validated independently.
+Default settings are generated from the original Windhawk settings metadata and retained in `platform/settings_defaults.h`. The native settings UI and settings hot-reload workflow will be added as the port progresses.
 
 ## Build without installing development tools locally
 
@@ -21,53 +21,27 @@ GitHub Actions builds the x64 executable on a Windows runner. After a successful
 
 1. Open the repository Actions tab.
 2. Select the workflow named Build standalone Windows app.
-3. Open the latest successful run on the security-audit branch.
-4. Download the DynamicIsland-windows-x64 artifact and extract it.
-5. Run DynamicIsland.exe.
+3. Open the latest successful run on the `security-audit` branch.
+4. Download the `DynamicIsland-windows-x64` artifact and extract it.
+5. Run `DynamicIsland.exe`.
 
-The preview uses Windows built-in Win32, Direct2D, DirectWrite, and Desktop Window Manager APIs. The MSVC runtime is linked statically for this build.
+The preview is an unsigned executable. Windows SmartScreen may show a warning. Review the source and build logs before running it.
 
 ## Local developer build
 
-On a Windows development machine with Visual Studio 2022 C++ tools and CMake, run these commands in PowerShell:
+On a Windows development machine with Visual Studio C++ tools and CMake:
 
     cmake -S standalone -B build/standalone -A x64
     cmake --build build/standalone --config Release
 
-## Planned architecture
+## Selected feature scope
 
-    standalone/
-    ├── CMakeLists.txt
-    ├── app/
-    │   └── main.cpp
-    ├── features/
-    │   ├── media/
-    │   ├── clock/
-    │   ├── weather/
-    │   ├── lyrics/
-    │   ├── visualizer/
-    │   ├── hardware/
-    │   ├── notifications/
-    │   ├── bluetooth/
-    │   ├── shazam/
-    │   └── lookup/
-    ├── platform/
-    │   ├── audio/
-    │   ├── networking/
-    │   ├── rendering/
-    │   ├── storage/
-    │   └── windows/
-    ├── packaging/
-    └── tests/
+The standalone build keeps media, clock, weather, lyrics, visualizer, hardware telemetry, notifications, Bluetooth, Shazam, and manual Quick Lookup. Weather and Shazam remain opt-in. Weather requires a manually entered city, and microphone use for Shazam requires an explicit source selection.
 
-## Porting rules
+Clipboard previews, File Tray, calendar dashboard, camera/microphone privacy indicators, Caps/NumLock alerts, focus timer, USB/progress alerts, volume/brightness flyouts, and game overlay remain excluded from the selected build.
 
-- Reuse feature logic only where it is independent of Windhawk.
-- Replace Windhawk callbacks, settings, hooks, logging, and lifecycle APIs with native application services.
-- Keep network access behind one policy-enforcing client.
-- Make background work cancellable and stop all workers on application exit.
-- Keep system-audio capture demand-driven; microphone capture remains a separate opt-in.
-- Do not add clipboard monitoring or the previously excluded features.
-- Verify Windows package identity and capabilities before implementing APIs that require them, especially notification access and media-session integration.
+## Important validation boundary
 
-The standalone app is developed and validated independently from the Windhawk mod. The main branch remains untouched.
+A successful Windows compile does not establish full runtime parity. Each feature and behaviour still needs runtime testing on Windows, including media controls, expanded/collapsed states, hover and click transitions, display positioning, audio capture lifecycle, notification permission, Bluetooth device events, network restrictions, and clean shutdown. The full feature implementation is being carried forward, but the standalone host is not a verified release yet.
+
+The `main` branch remains untouched.
