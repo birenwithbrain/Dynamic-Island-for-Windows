@@ -55,7 +55,7 @@ struct GaussianBlurEffect
     uint32_t Optimization = 1;  // D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED
     uint32_t BorderMode = D2D1_BORDER_MODE_HARD;
 
-    winrt::hstring Name() const { return name_; }
+    winrt::hstring Name() { return name_; }
     void Name(winrt::hstring name) { name_ = std::move(name); }
 
     HRESULT STDMETHODCALLTYPE GetEffectId(GUID* id) noexcept override {
