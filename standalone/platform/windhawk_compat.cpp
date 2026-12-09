@@ -189,3 +189,49 @@ void Wh_Log(PCWSTR format, ...)
     OutputDebugStringW(buffer);
     OutputDebugStringW(L"\r\n");
 }
+
+void Wh_OpenSettings()
+{
+    const std::wstring path = GetSettingsPath();
+
+    // Populate any missing keys from the original Windhawk metadata without
+    // overwriting values the user has already customised.
+    for (const auto& entry : kDynamicIslandSettingDefaults)
+    {
+        std::wstring section;
+        std::wstring key;
+        if (!SplitSettingName(std::wstring(entry.key).c_str(), &section, &key))
+            continue;
+
+        wchar_t existing[8]{};
+        {
+            std::lock_guard<std::mutex> lock(g_iniMutex);
+            GetPrivateProfileStringW(
+                section.c_str(), key.c_str(), L"\x01",
+                existing, static_cast<DWORD>(std::size(existing)), path.c_str());
+
+            if (existing[0] == L'\x01' && existing[1] == L'\0')
+            {
+                WritePrivateProfileStringW(
+                    section.c_str(), key.c_str(), entry.value.data(), path.c_str());
+            }
+        }
+    }
+
+    WritePrivateProfileStringW(nullptr, nullptr, nullptr, path.c_str());
+    const std::wstring workingDirectory = GetAppDirectory();
+    const HINSTANCE result = ShellExecuteW(
+        nullptr, L"open", path.c_str(), nullptr,
+        workingDirectory.c_str(), SW_SHOWNORMAL);
+
+    if (reinterpret_cast<INT_PTR>(result) <= 32)
+    {
+        Wh_Log(L"Could not open settings file (%s).", path.c_str());
+        MessageBoxW(
+            nullptr,
+            L"Could not open the settings file. It is stored under %LOCALAPPDATA%\\DynamicIsland\\settings.ini.",
+            L"Dynamic Island settings",
+            MB_ICONWARNING | MB_OK);
+    }
+}
+
