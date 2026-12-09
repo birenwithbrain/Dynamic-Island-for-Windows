@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - security-audit
+      - feature/gemini-quick-lookup
     paths:
       - "standalone/**"
       - "dynamic-island-for-windows.wh.cpp"
