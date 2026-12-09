@@ -153,6 +153,22 @@ class SourceContractTests(unittest.TestCase):
         self.assertIn("Get-FileHash", self.build_script)
         self.assertIn("build\\windhawk-check", self.build_script)
 
+    def test_dwm_backdrop_resizes_before_applying_and_caches_region(self):
+        region_start = self.source.index("bool UpdateRegion(Slot& s")
+        region_end = self.source.index("void EnsureTopMost", region_start)
+        region = self.source[region_start:region_end]
+        self.assertIn("SetWindowRgn(s.hwnd, region, TRUE)", region)
+        self.assertIn("if (!region)", region)
+        self.assertIn("return false;", region)
+
+        place_start = self.source.index("bool PlaceSlot(Slot& s")
+        place_end = self.source.index("// Called after every presented frame", place_start)
+        place = self.source[place_start:place_end]
+        self.assertLess(place.index("SetWindowPos("), place.index("UpdateRegion("))
+        self.assertIn("if (!SetWindowPos", place)
+        self.assertIn("if (!UpdateRegion", place)
+        self.assertIn("if (!wasVisible)", place)
+
     def test_mouse_hook_is_gated_to_parked_unhide_behavior(self):
         self.assertIn("g_autoHiddenParked.load(std::memory_order_relaxed)", self.source)
         self.assertIn("return g_settings.unhideOnHover &&", self.source)
