@@ -25136,7 +25136,7 @@ void WhTool_ModUninit() {
 // This is the native application entry point. The original render thread owns
 // the overlay window and message pump. When that window closes, the render
 // thread exits; the main thread then stops the feature workers cleanly.
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
 {
     if (!WhTool_ModInit())
     {
@@ -25148,6 +25148,34 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     }
 
     HANDLE renderThread = g_renderThread;
+    const bool smokeTest = commandLine &&
+        wcsstr(commandLine, L"--smoke-test") != nullptr;
+
+    if (smokeTest)
+    {
+        // CI can verify real window creation and orderly shutdown without
+        // leaving an interactive overlay running on the build agent.
+        const ULONGLONG deadline = GetTickCount64() + 10000;
+        while (!g_hwnd && GetTickCount64() < deadline &&
+               (!renderThread || WaitForSingleObject(renderThread, 0) == WAIT_TIMEOUT))
+        {
+            Sleep(25);
+        }
+
+        HWND hwnd = g_hwnd;
+        if (!hwnd || !PostMessageW(hwnd, WM_CLOSE, 0, 0))
+        {
+            WhTool_ModUninit();
+            return 2;
+        }
+
+        const DWORD waitResult = renderThread
+            ? WaitForSingleObject(renderThread, 10000)
+            : WAIT_FAILED;
+        WhTool_ModUninit();
+        return waitResult == WAIT_OBJECT_0 ? 0 : 3;
+    }
+
     if (renderThread)
         WaitForSingleObject(renderThread, INFINITE);
 
