@@ -12,6 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_PATH = ROOT / "dynamic-island-for-windows.wh.cpp"
+BUILD_SCRIPT_PATH = ROOT / "scripts" / "build-windhawk.ps1"
 
 
 class SourceContractTests(unittest.TestCase):
@@ -19,6 +20,7 @@ class SourceContractTests(unittest.TestCase):
     def setUpClass(cls):
         cls.source = SOURCE_PATH.read_text(encoding="utf-8")
         cls.lines = cls.source.splitlines()
+        cls.build_script = BUILD_SCRIPT_PATH.read_text(encoding="utf-8")
 
     def test_weather_and_shazam_are_opt_in_by_default(self):
         self.assertRegex(self.source, r"(?m)^\s*- Weather:\s*false\s*$")
@@ -131,6 +133,25 @@ class SourceContractTests(unittest.TestCase):
         self.assertIn("CloseHandle(g_notificationAccessEvent)", self.source)
         self.assertIn("RoInitialize(RO_INIT_SINGLETHREADED)", self.source)
         self.assertIn("RoUninitialize();", self.source)
+
+
+    def test_windhawk_build_script_uses_the_installed_toolchain(self):
+        for marker in (
+            r"Compiler\\bin\\clang\\+\\+.exe",
+            "windhawk_api.h",
+            r"Engine\\<version>\\64\\windhawk.lib",
+            "-std=c++23",
+            "x86_64-w64-mingw32",
+            "-DWH_MOD",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.build_script)
+
+    def test_windhawk_build_script_uses_manifest_link_options(self):
+        self.assertIn("@compilerOptions", self.build_script)
+        self.assertIn("compilerOptionsMatch.Groups[1].Value", self.build_script)
+        self.assertIn("Get-FileHash", self.build_script)
+        self.assertIn("build\\windhawk-check", self.build_script)
 
     def test_mouse_hook_is_gated_to_parked_unhide_behavior(self):
         self.assertIn("g_autoHiddenParked.load(std::memory_order_relaxed)", self.source)
