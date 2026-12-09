@@ -166,15 +166,21 @@ struct GaussianBlurEffect
 
         using winrt::Windows::Foundation::PropertyValue;
         switch (index) {
-            case D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION:
-                *value = PropertyValue::CreateSingle(BlurAmount).as<PropertyAbi>().detach();
+            case D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION: {
+                auto property = PropertyValue::CreateSingle(BlurAmount);
+                *value = reinterpret_cast<PropertyAbi*>(winrt::detach_abi(property));
                 break;
-            case D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION:
-                *value = PropertyValue::CreateUInt32(Optimization).as<PropertyAbi>().detach();
+            }
+            case D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION: {
+                auto property = PropertyValue::CreateUInt32(Optimization);
+                *value = reinterpret_cast<PropertyAbi*>(winrt::detach_abi(property));
                 break;
-            case D2D1_GAUSSIANBLUR_PROP_BORDER_MODE:
-                *value = PropertyValue::CreateUInt32(BorderMode).as<PropertyAbi>().detach();
+            }
+            case D2D1_GAUSSIANBLUR_PROP_BORDER_MODE: {
+                auto property = PropertyValue::CreateUInt32(BorderMode);
+                *value = reinterpret_cast<PropertyAbi*>(winrt::detach_abi(property));
                 break;
+            }
             default:
                 return E_BOUNDS;
         }
