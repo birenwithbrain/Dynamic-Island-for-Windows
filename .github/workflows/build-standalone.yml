@@ -1,0 +1,34 @@
+name: Build standalone Windows app
+
+on:
+  push:
+    branches:
+      - security-audit
+    paths:
+      - "standalone/**"
+      - ".github/workflows/build-standalone.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure x64 build
+        run: cmake -S standalone -B build/standalone -A x64
+
+      - name: Compile standalone executable
+        run: cmake --build build/standalone --config Release --parallel
+
+      - name: Upload preview executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: DynamicIsland-windows-x64
+          path: build/standalone/Release/DynamicIsland.exe
+          if-no-files-found: error
+          retention-days: 14
