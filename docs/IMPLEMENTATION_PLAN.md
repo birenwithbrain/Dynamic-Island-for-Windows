@@ -30,7 +30,7 @@ Committed on the branch:
 
 Still to do:
 - Remove remaining dormant implementation code for the excluded modules, safely and in small reviewable changes.
-- **Release blocker:** move `UserNotificationListener::RequestAccessAsync()` off the MTA notification worker and onto the UI thread using a non-blocking completion handler. Microsoft documents this UI-thread requirement; notifications remain unvalidated until this is done.
+- Notification permission is now initiated asynchronously in the overlay UI thread and returned to the worker through a message/event handoff. The worker rechecks `GetAccessStatus()` before polling and avoids repeated prompts. Windows runtime tests are still required for allow/deny/dismiss, later settings changes, revocation, and shutdown.
 - Audit visualizer and Shazam audio capture lifecycles.
 - Review all worker shutdown and network cancellation paths.
 - Reconcile the embedded Windhawk README/settings and all documentation with final behavior.
