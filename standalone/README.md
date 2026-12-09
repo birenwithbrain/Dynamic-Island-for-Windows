@@ -12,8 +12,9 @@ The standalone compatibility layer provides:
 - A mod-storage equivalent in `%LOCALAPPDATA%\DynamicIsland\Storage`.
 - Debug logging through the Windows debugger output.
 - A native `wWinMain` entry point that starts the existing render and feature threads and shuts them down when the island window closes.
+- A settings-file command in the island's right-click menu, plus a reload command.
 
-Default settings are generated from the original Windhawk settings metadata and retained in `platform/settings_defaults.h`. The native settings UI and settings hot-reload workflow will be added as the port progresses.
+Default settings are generated from the original Windhawk settings metadata and retained in `platform/settings_defaults.h`. On first use, the settings command creates any missing default entries in `%LOCALAPPDATA%\DynamicIsland\settings.ini` without overwriting your changes, then opens the file in the default text editor. Save the file and choose **Reload settings** from the island's right-click menu to apply it. This first port exposes the original setting keys in an INI editor; a dedicated graphical settings window is still future work.
 
 ## Build without installing development tools locally
 
