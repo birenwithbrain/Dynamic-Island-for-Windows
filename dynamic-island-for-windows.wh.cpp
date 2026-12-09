@@ -12304,7 +12304,12 @@ void ShowContextMenu(HWND hwnd, POINT screenPoint) {
                 kThemeMenuIdBase + static_cast<UINT>(kCustomThemeIndex), L"Custom Colors");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(themeMenu), L"Theme");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+#if defined(DYNAMIC_ISLAND_STANDALONE)
+    AppendMenuW(menu, MF_STRING, 9, L"Open Dynamic Island settings...");
+    AppendMenuW(menu, MF_STRING, 10, L"Reload settings");
+#else
     AppendMenuW(menu, MF_STRING, 9, L"Open Windhawk settings");
+#endif
 
     SetForegroundWindow(hwnd);
     DwmBackdrop::EnsureBehind(hwnd);
@@ -12368,15 +12373,10 @@ void ShowContextMenu(HWND hwnd, POINT screenPoint) {
             LoadSettings();
             break;
         case 9: {
-            // Launch the Windhawk UI, resolved relative to our own module rather
-            // than by launching our own executable.
-            //
-            // Running the current process directly only worked because under
-            // Windhawk 1.x that *is* windhawk.exe. Windhawk 2.0 runs tool mods in
-            // a separate windhawk-mod.exe, so re-launching the current process
-            // would have spawned another mod host instead of opening settings.
-            // Taking the directory and appending windhawk.exe is correct on both,
-            // since the two executables live side by side.
+#if defined(DYNAMIC_ISLAND_STANDALONE)
+            Wh_OpenSettings();
+#else
+            // Launch Windhawk's settings UI relative to the mod host executable.
             wchar_t windhawkPath[MAX_PATH] = {};
             const DWORD pathLen =
                 GetModuleFileNameW(nullptr, windhawkPath, ARRAYSIZE(windhawkPath));
@@ -12391,20 +12391,27 @@ void ShowContextMenu(HWND hwnd, POINT screenPoint) {
                 Wh_Log(L"Unexpected module path with no directory separator.");
                 break;
             }
-            *(lastSlash + 1) = L'\0';  // keep the trailing slash
+            *(lastSlash + 1) = L'\0';
 
             if (wcscat_s(windhawkPath, ARRAYSIZE(windhawkPath), L"windhawk.exe") != 0) {
                 Wh_Log(L"Windhawk directory path is too long to append the executable name.");
                 break;
             }
 
-            HINSTANCE result = ShellExecuteW(nullptr, L"open",
-                                             windhawkPath,
-                                             nullptr,
-                                             nullptr, SW_SHOWNORMAL);
+            HINSTANCE result = ShellExecuteW(nullptr, L"open", windhawkPath,
+                                             nullptr, nullptr, SW_SHOWNORMAL);
             if (reinterpret_cast<INT_PTR>(result) <= 32) {
                 Wh_Log(L"Failed to open Windhawk settings (%s).", windhawkPath);
             }
+#endif
+            break;
+        }
+        case 10: {
+#if defined(DYNAMIC_ISLAND_STANDALONE)
+            LoadSettings();
+            g_layoutDirty = true;
+            TriggerNudge();
+#endif
             break;
         }
         case kShapeMenuIdBase:
