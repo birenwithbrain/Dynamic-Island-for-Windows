@@ -475,6 +475,7 @@ This branch has received source-level hardening changes, but it has not yet been
 #include <dwmapi.h>
 #include <shellapi.h>
 #include <ole2.h>
+#include <roapi.h>
 #include <shlobj.h>
 #include <sddl.h>
 #include <setupapi.h>
@@ -557,6 +558,11 @@ constexpr UINT WM_APP_MOUSE_WAKE = WM_APP + 0x446;
 // thread, so hotkey and backdrop changes are posted across and applied there.
 constexpr UINT WM_APP_APPLY_HOTKEY = WM_APP + 0x447;
 constexpr UINT WM_APP_APPLY_BACKDROP = WM_APP + 0x448;
+#if DYNAMIC_ISLAND_HAS_USER_NOTIFICATION_LISTENER
+constexpr UINT WM_APP_REQUEST_NOTIFICATION_ACCESS = WM_APP + 0x449;
+constexpr UINT WM_APP_NOTIFICATION_ACCESS_RESULT = WM_APP + 0x44A;
+constexpr LONG kNotificationAccessRequestFailed = -1;
+#endif
 constexpr int ID_HIDE_SHOW_HOTKEY = 1;
 constexpr int ID_LOOKUP_HOTKEY = 2;
 constexpr int ID_SONGID_HOTKEY = 3;
@@ -1630,6 +1636,12 @@ HANDLE g_audioThread = nullptr;
 HANDLE g_weatherThread = nullptr;
 HANDLE g_lyricsThread = nullptr;
 HANDLE g_notificationThread = nullptr;
+#if DYNAMIC_ISLAND_HAS_USER_NOTIFICATION_LISTENER
+HANDLE g_notificationAccessEvent = nullptr;
+std::atomic<LONG> g_notificationAccessStatus{kNotificationAccessRequestFailed};
+// Accessed only by the overlay window thread.
+bool g_notificationAccessRequestStarted = false;
+#endif
 HANDLE g_bluetoothThread = nullptr;
 std::atomic<bool> g_running = false;
 std::atomic<int> g_idleTab = 0;
@@ -5825,9 +5837,7 @@ DWORD WINAPI NotificationThreadProc(void*) {
     bool accessLogged = false;
 
     // The Windows Notification Service (WNS) and UWP subsystem take time to initialize on boot.
-    // If this runs too early, instantiating UserNotificationListener::Current()
-    // can permanently bind to an uninitialized COM proxy, permanently breaking notifications for the process.
-    // To prevent this, we enforce a strict 30-second delay from process creation before touching the API.
+    // Delay the first listener activation, as in the previous implementation.
     FILETIME creationTime, exitTime, kernelTime, userTime;
     if (GetProcessTimes(GetCurrentProcess(), &creationTime, &exitTime, &kernelTime, &userTime)) {
         ULARGE_INTEGER ct;
@@ -5848,26 +5858,58 @@ DWORD WINAPI NotificationThreadProc(void*) {
         }
     }
 
+    // RequestAccessAsync must be initiated from a UI thread. Ask the overlay
+    // window to start it, then wait without blocking that window's message pump.
+    bool requestPosted = false;
+    while (!requestPosted && WaitForSingleObject(g_stopEvent, 0) == WAIT_TIMEOUT) {
+        HWND hwnd = g_hwnd;
+        if (hwnd && g_notificationAccessEvent) {
+            ResetEvent(g_notificationAccessEvent);
+            g_notificationAccessStatus.store(kNotificationAccessRequestFailed, std::memory_order_release);
+            requestPosted = PostMessageW(hwnd, WM_APP_REQUEST_NOTIFICATION_ACCESS, 0, 0) != FALSE;
+        }
+        if (!requestPosted) WaitForSingleObject(g_stopEvent, 500);
+    }
+
+    if (!requestPosted) {
+        winrt::uninit_apartment();
+        return 0;
+    }
+
+    HANDLE accessWaitHandles[] = {g_stopEvent, g_notificationAccessEvent};
+    const DWORD accessWait = WaitForMultipleObjects(
+        ARRAYSIZE(accessWaitHandles), accessWaitHandles, FALSE, INFINITE);
+    if (accessWait == WAIT_OBJECT_0) {
+        winrt::uninit_apartment();
+        return 0;
+    }
+    if (accessWait != WAIT_OBJECT_0 + 1) {
+        Wh_Log(L"Notification permission handoff failed (wait result %lu).", accessWait);
+    } else if (g_notificationAccessStatus.load(std::memory_order_acquire) ==
+               kNotificationAccessRequestFailed) {
+        Wh_Log(L"Notification permission request could not be completed on the UI thread.");
+    }
+
+    // Do not repeatedly prompt after denial or dismissal. Poll GetAccessStatus
+    // so a later change in Windows Settings can enable the feature without restart.
     while (WaitForSingleObject(g_stopEvent, 0) == WAIT_TIMEOUT) {
         try {
             auto listener = UserNotificationListener::Current();
-            auto access = listener.RequestAccessAsync().get();
+            auto access = listener.GetAccessStatus();
             if (access != UserNotificationListenerAccessStatus::Allowed) {
                 if (!accessLogged) {
                     if (access == UserNotificationListenerAccessStatus::Denied) {
-                        // Actionable: this is a Windows privacy switch, not a
-                        // mod setting, and it is the usual reason the module
-                        // stays silent when everything else is configured.
                         Wh_Log(L"Notification listener permission DENIED by Windows. "
                                L"Enable Settings > Privacy & security > Notifications > "
-                               L"\"Let apps access your notifications\", then restart the mod. "
-                               L"Retrying meanwhile...");
+                               L"\"Let apps access your notifications\". "
+                               L"The app will resume automatically if access is granted.");
                     } else {
-                        Wh_Log(L"Notification listener permission not granted or UWP subsystem not ready on boot (status: %d); retrying connection loop...", (int)access);
+                        Wh_Log(L"Notification listener permission was not granted or the prompt was dismissed. "
+                               L"Enable it in Windows Settings; the app will not repeatedly prompt.");
                     }
                     accessLogged = true;
                 }
-                WaitForSingleObject(g_stopEvent, 3000);
+                WaitForSingleObject(g_stopEvent, 5000);
                 continue;
             }
 
@@ -23023,6 +23065,10 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     static std::wstring s_trayPressPath;
     switch (msg) {
         case WM_CREATE:
+#if DYNAMIC_ISLAND_HAS_USER_NOTIFICATION_LISTENER
+            g_notificationAccessRequestStarted = false;
+            g_notificationAccessStatus.store(kNotificationAccessRequestFailed, std::memory_order_relaxed);
+#endif
             if (g_shellHookMessage == 0) g_shellHookMessage = RegisterWindowMessageW(L"SHELLHOOK");
             if (g_taskbarCreatedMessage == 0) g_taskbarCreatedMessage = RegisterWindowMessageW(L"TaskbarCreated");
             RegisterShellHookWindow(hwnd);
@@ -23041,6 +23087,45 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_APP_APPLY_BACKDROP:
             ApplyBackdropMaterial(hwnd);
             return 0;
+
+#if DYNAMIC_ISLAND_HAS_USER_NOTIFICATION_LISTENER
+        case WM_APP_REQUEST_NOTIFICATION_ACCESS: {
+            if (g_notificationAccessRequestStarted) return 0;
+            g_notificationAccessRequestStarted = true;
+            try {
+                using winrt::Windows::UI::Notifications::Management::UserNotificationListener;
+                using winrt::Windows::Foundation::AsyncStatus;
+                auto listener = UserNotificationListener::Current();
+                auto operation = listener.RequestAccessAsync();
+                operation.Completed([hwnd](const auto& asyncInfo, AsyncStatus status) {
+                    LONG result = kNotificationAccessRequestFailed;
+                    try {
+                        if (status == AsyncStatus::Completed) {
+                            result = static_cast<LONG>(asyncInfo.GetResults());
+                        }
+                    } catch (...) {
+                    }
+                    PostMessageW(hwnd, WM_APP_NOTIFICATION_ACCESS_RESULT, 0,
+                                 static_cast<LPARAM>(result));
+                });
+            } catch (const winrt::hresult_error& ex) {
+                Wh_Log(L"Could not start notification permission request on UI thread: 0x%08X",
+                       ex.to_abi());
+                PostMessageW(hwnd, WM_APP_NOTIFICATION_ACCESS_RESULT, 0,
+                             static_cast<LPARAM>(kNotificationAccessRequestFailed));
+            } catch (...) {
+                Wh_Log(L"Could not start notification permission request on UI thread.");
+                PostMessageW(hwnd, WM_APP_NOTIFICATION_ACCESS_RESULT, 0,
+                             static_cast<LPARAM>(kNotificationAccessRequestFailed));
+            }
+            return 0;
+        }
+
+        case WM_APP_NOTIFICATION_ACCESS_RESULT:
+            g_notificationAccessStatus.store(static_cast<LONG>(lParam), std::memory_order_release);
+            if (g_notificationAccessEvent) SetEvent(g_notificationAccessEvent);
+            return 0;
+#endif
 
         case WM_APP_MOUSE_WAKE:
             // No-op payload — its only job is to wake MsgWaitForMultipleObjects
@@ -23816,7 +23901,7 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 }
 
 DWORD WINAPI RenderThreadProc(void*) {
-    HRESULT hrCo = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    HRESULT hrCo = RoInitialize(RO_INIT_SINGLETHREADED);
 
     WNDCLASSEXW wc = {};
     wc.cbSize = sizeof(wc);
@@ -23834,7 +23919,7 @@ DWORD WINAPI RenderThreadProc(void*) {
     if (!hwnd) {
         Wh_Log(L"Failed to create Dynamic Island overlay window.");
         if (SUCCEEDED(hrCo)) {
-            CoUninitialize();
+            RoUninitialize();
         }
         return 0;
     }
@@ -23878,7 +23963,7 @@ DWORD WINAPI RenderThreadProc(void*) {
         DestroyWindow(hwnd);
         g_hwnd = nullptr;
         if (SUCCEEDED(hrCo)) {
-            CoUninitialize();
+            RoUninitialize();
         }
         return 0;
     }
@@ -24902,7 +24987,7 @@ DWORD WINAPI RenderThreadProc(void*) {
     UnregisterClassW(kWindowClass, wc.hInstance);
 
     if (SUCCEEDED(hrCo)) {
-        CoUninitialize();
+        RoUninitialize();
     }
 
     return 0;
@@ -24914,6 +24999,10 @@ bool StartThreads() {
     g_stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     g_settingsChangedEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     g_mediaRefreshEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+#if DYNAMIC_ISLAND_HAS_USER_NOTIFICATION_LISTENER
+    g_notificationAccessEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!g_notificationAccessEvent) return false;
+#endif
     if (!g_stopEvent || !g_settingsChangedEvent) {
         return false;
     }
@@ -24977,6 +25066,12 @@ void StopThreads() {
         CloseHandle(g_mediaRefreshEvent);
         g_mediaRefreshEvent = nullptr;
     }
+#if DYNAMIC_ISLAND_HAS_USER_NOTIFICATION_LISTENER
+    if (g_notificationAccessEvent) {
+        CloseHandle(g_notificationAccessEvent);
+        g_notificationAccessEvent = nullptr;
+    }
+#endif
 
     g_running = false;
 }
