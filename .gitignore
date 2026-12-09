@@ -10,3 +10,6 @@ desktop-live-overlay.wh.cpp
 
 # Local Windhawk compile-check output
 build/windhawk-check/
+
+# Personal Gemini API key (never commit credentials)
+**/config/gemini_api_key.txt
