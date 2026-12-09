@@ -10545,8 +10545,10 @@ bool ReadGeminiApiKey(std::string* key) {
 
     for (size_t i = 0; i < key->size(); ++i) {
         const unsigned char c = static_cast<unsigned char>((*key)[i]);
+        // Current Google API keys may use the "AQ." prefix; keep the
+        // allowlist narrow while accepting the period separator.
         if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-              (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+              (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.')) {
             // Log only the byte position and value, never the key itself.
             Wh_Log(L"Gemini: API key file contains invalid byte 0x%02X at position %zu",
                    static_cast<unsigned int>(c), i);
