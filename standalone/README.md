@@ -18,7 +18,7 @@ Default settings are generated from the original Windhawk settings metadata and 
 
 ## Gemini Quick Lookup setup
 
-Quick Lookup now uses Gemini 2.5 Flash with Google Search grounding. It accepts natural-language questions up to 1,000 characters.
+Quick Lookup now uses Gemini 3.8 Flash with optional Google Search grounding. It accepts natural-language questions up to 1,000 characters.
 
 The API key is read locally at runtime from:
 
@@ -36,7 +36,7 @@ The key is plain text by design for this personal-use build. Do not commit it, u
 
 If the key file is missing or invalid, Quick Lookup cannot reach Gemini. The key is never written to application logs. Network requests use HTTPS, the existing strict host allowlist, disabled redirects, finite timeouts, and the existing 4 MiB response cap.
 
-Google Search grounding may have separate usage and billing limits depending on Google's current Gemini API terms and account eligibility. Check Google AI Studio's current pricing before relying on a free allowance.
+Google Search grounding is not available on every free-tier project. The app tries grounded generation first and automatically retries with ordinary Gemini generation if Google rejects the grounding tool. Current Google pricing lists Search grounding as unavailable on the free tier for Gemini 3.8 Flash; paid-tier projects include a monthly free search allowance before per-request charges. Check Google's current pricing and billing settings before enabling paid usage. <https://ai.google.dev/gemini-api/docs/pricing>
 
 ## Build without installing development tools locally
 
