@@ -98,6 +98,40 @@ class SourceContractTests(unittest.TestCase):
         self.assertNotIn("ReadClipboardText", lookup_open)
         self.assertIn("g_lookupUi.open = true;", lookup_open)
 
+
+    def test_notification_permission_is_started_on_ui_thread(self):
+        request = self.source.index("case WM_APP_REQUEST_NOTIFICATION_ACCESS:")
+        result = self.source.index("case WM_APP_NOTIFICATION_ACCESS_RESULT:", request)
+        handler = self.source[request:result]
+        self.assertIn("UserNotificationListener::Current()", handler)
+        self.assertIn("listener.RequestAccessAsync()", handler)
+        self.assertIn("operation.Completed(", handler)
+        self.assertNotIn("RequestAccessAsync().get()", handler)
+
+    def test_notification_worker_waits_for_ui_handoff_and_never_prompts(self):
+        start = self.source.index("DWORD WINAPI NotificationThreadProc(void*)")
+        end = self.source.index("#endif", start)
+        worker = self.source[start:end]
+        self.assertIn("PostMessageW(hwnd, WM_APP_REQUEST_NOTIFICATION_ACCESS", worker)
+        self.assertIn("WaitForMultipleObjects(", worker)
+        self.assertIn("listener.GetAccessStatus()", worker)
+        self.assertNotIn("listener.RequestAccessAsync()", worker)
+        self.assertNotIn("RequestAccessAsync().get()", worker)
+
+    def test_notification_permission_is_rechecked_before_polling(self):
+        start = self.source.index("DWORD WINAPI NotificationThreadProc(void*)")
+        end = self.source.index("#endif", start)
+        worker = self.source[start:end]
+        access_check = worker.index("listener.GetAccessStatus() != UserNotificationListenerAccessStatus::Allowed")
+        notification_poll = worker.index("listener.GetNotificationsAsync(")
+        self.assertLess(access_check, notification_poll)
+
+    def test_notification_handoff_event_lifecycle_is_balanced(self):
+        self.assertIn("g_notificationAccessEvent = CreateEventW", self.source)
+        self.assertIn("CloseHandle(g_notificationAccessEvent)", self.source)
+        self.assertIn("RoInitialize(RO_INIT_SINGLETHREADED)", self.source)
+        self.assertIn("RoUninitialize();", self.source)
+
     def test_mouse_hook_is_gated_to_parked_unhide_behavior(self):
         self.assertIn("g_autoHiddenParked.load(std::memory_order_relaxed)", self.source)
         self.assertIn("return g_settings.unhideOnHover &&", self.source)
