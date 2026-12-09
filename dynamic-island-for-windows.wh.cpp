@@ -1158,16 +1158,7 @@ struct Settings {
     bool privacyDotsMic = true;
     bool privacyDotsCam = true;
     bool privacyDotsPulse = true;
-    // Modules.CapsLock -- fixes windhawk-mods#4352, which asked for a way to turn
-    // the Caps Lock / Num Lock indicator off.
-    //
-    // Enforced in three places, because any one of them alone leaks:
-    //   ChooseActivities        - the pill is never selected for display
-    //   WM_APP_CAPSLOCK handler - no state is recorded, no nudge is triggered
-    //   CapsLockHookWanted      - WH_KEYBOARD_LL is not installed at all
-    // The activity gate is the one that actually hides the pill; the others stop
-    // the work leading up to it.
-    bool capsLock = true;
+        bool capsLock = false;
     bool timerEnabled = true;
     bool hideShowHotkeyEnabled = true;
     UINT hideShowModifiers = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
@@ -3571,11 +3562,9 @@ void LoadSettings() {
     bool cityChanged = false;
     bool hotkeySettingChanged = false;
     bool backdropChanged = false;
-    bool capsLockChanged = false;
     {
         std::lock_guard lock(g_settingsMutex);
         cityChanged = next.weatherCity != g_settings.weatherCity;
-        capsLockChanged = next.capsLock != g_settings.capsLock;
         hotkeySettingChanged =
             next.hideShowHotkeyEnabled != g_settings.hideShowHotkeyEnabled ||
             next.hideShowModifiers != g_settings.hideShowModifiers ||
@@ -3596,11 +3585,6 @@ void LoadSettings() {
     g_layoutDirty = true;
     if (cityChanged && g_settingsChangedEvent) {
         SetEvent(g_settingsChangedEvent);
-    }
-    // Installs or removes WH_KEYBOARD_LL to match. The keyboard thread would pick
-    // this up on its next backstop tick anyway; this just makes it immediate.
-    if (capsLockChanged) {
-        NotifyKeyboardThreadSettingChanged();
     }
     // g_hwnd only exists once RenderThreadProc has created the overlay window;
     // the very first LoadSettings() call (at mod init, before StartThreads())
@@ -9201,37 +9185,6 @@ void UpdateBrightnessSnapshot() {
 }
 
 // ---- Privacy indicator helpers ----
-std::wstring CleanActiveAppName(const std::wstring& raw) {
-    std::wstring name;
-    size_t hashPos = raw.rfind(L'#');
-    if (hashPos != std::wstring::npos) {
-        name = raw.substr(hashPos + 1);
-        if (name.size() > 4 && _wcsicmp(name.c_str() + name.size() - 4, L".exe") == 0) {
-            name.resize(name.size() - 4);
-        }
-    } else {
-        size_t underPos = raw.find(L'_');
-        name = (underPos != std::wstring::npos) ? raw.substr(0, underPos) : raw;
-        if (name.rfind(L"Microsoft.", 0) == 0) name = name.substr(10);
-        if (name.rfind(L"Windows.", 0) == 0) name = name.substr(8);
-        else if (name.rfind(L"Windows", 0) == 0 && name.size() > 7) name = name.substr(7);
-    }
-    std::wstring lower = ToLowerCopy(name);
-    if (lower == L"msedge") return L"Microsoft Edge";
-    if (lower == L"chrome") return L"Google Chrome";
-    if (lower == L"brave") return L"Brave";
-    if (lower == L"firefox") return L"Firefox";
-    if (lower == L"discord") return L"Discord";
-    if (lower == L"zoom") return L"Zoom";
-    if (lower == L"obs64" || lower == L"obs32" || lower == L"obs") return L"OBS Studio";
-    if (lower == L"teams") return L"Microsoft Teams";
-    if (lower == L"skype") return L"Skype";
-    if (lower == L"audacity") return L"Audacity";
-    if (lower == L"fl64" || lower == L"fl") return L"FL Studio";
-    if (lower == L"ciscocollabhost") return L"Webex";
-    return name;
-}
-
 // Reads a REG_QWORD, returning false when the value is absent or is not a
 // well-formed 64-bit quantity. The previous code read straight into a uint64_t
 // without checking the type or size, so a shorter value could leave the high
@@ -9249,127 +9202,6 @@ bool ReadRegQword(HKEY key, const wchar_t* name, uint64_t* out) {
     }
     *out = value;
     return true;
-}
-
-// A ConsentStore entry counts as in-use only when Windows has recorded a start
-// and has not yet recorded a stop. Testing LastUsedTimeStop == 0 on its own
-// also matched entries that had never been used at all (both timestamps zero),
-// which is what left the microphone dot lit permanently for some users even
-// though Windows' own privacy indicator showed nothing in use.
-bool ConsentStoreEntryInUse(HKEY key) {
-    uint64_t stopTime = 0;
-    if (!ReadRegQword(key, L"LastUsedTimeStop", &stopTime) || stopTime != 0) {
-        return false;
-    }
-
-    uint64_t startTime = 0;
-    if (ReadRegQword(key, L"LastUsedTimeStart", &startTime)) {
-        return startTime != 0;
-    }
-
-    // Stop says "not stopped" but there is no readable start timestamp. This is
-    // the shape of a never-used entry, so it is reported as not in use, but log
-    // it once: if some Windows build stores these differently it would otherwise
-    // be an indicator that silently stops working with nothing to explain it.
-    static std::atomic<bool> loggedMissingStart{false};
-    if (!loggedMissingStart.exchange(true)) {
-        Wh_Log(L"Privacy indicator: a ConsentStore entry has LastUsedTimeStop=0 but no "
-               L"readable REG_QWORD LastUsedTimeStart; treating it as not in use.");
-    }
-    return false;
-}
-
-bool IsDeviceActiveViaRegistry(const wchar_t* capability, std::wstring* outAppName = nullptr) {
-    bool isActive = false;
-    std::wstring basePath = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\";
-    basePath += capability;
-
-    auto CheckSubkeys = [&](HKEY hKeyParent) -> bool {
-        constexpr REGSAM kSam = KEY_READ | KEY_WOW64_64KEY;
-        DWORD index = 0;
-        wchar_t subKeyName[256];
-        DWORD nameLen = ARRAYSIZE(subKeyName);
-        while (RegEnumKeyExW(hKeyParent, index, subKeyName, &nameLen, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS) {
-            HKEY hSub;
-            if (RegOpenKeyExW(hKeyParent, subKeyName, 0, kSam, &hSub) == ERROR_SUCCESS) {
-                if (_wcsicmp(subKeyName, L"NonPackaged") == 0) {
-                    DWORD npIndex = 0;
-                    wchar_t npSubKeyName[256];
-                    DWORD npNameLen = ARRAYSIZE(npSubKeyName);
-                    while (RegEnumKeyExW(hSub, npIndex, npSubKeyName, &npNameLen, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS) {
-                        HKEY hNpSub;
-                        if (RegOpenKeyExW(hSub, npSubKeyName, 0, kSam, &hNpSub) == ERROR_SUCCESS) {
-                            if (ConsentStoreEntryInUse(hNpSub)) {
-                                if (outAppName && outAppName->empty()) {
-                                    *outAppName = CleanActiveAppName(npSubKeyName);
-                                }
-                                RegCloseKey(hNpSub);
-                                RegCloseKey(hSub);
-                                return true;
-                            }
-                            RegCloseKey(hNpSub);
-                        }
-                        npIndex++;
-                        npNameLen = ARRAYSIZE(npSubKeyName);
-                    }
-                } else {
-                    if (ConsentStoreEntryInUse(hSub)) {
-                        if (outAppName && outAppName->empty()) {
-                            *outAppName = CleanActiveAppName(subKeyName);
-                        }
-                        RegCloseKey(hSub);
-                        return true;
-                    }
-                }
-                RegCloseKey(hSub);
-            }
-            index++;
-            nameLen = ARRAYSIZE(subKeyName);
-        }
-        return false;
-    };
-
-    HKEY hKey;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, basePath.c_str(), 0, KEY_READ | KEY_WOW64_64KEY, &hKey) == ERROR_SUCCESS) {
-        isActive = CheckSubkeys(hKey);
-        RegCloseKey(hKey);
-    }
-
-    if (!isActive) {
-        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, basePath.c_str(), 0, KEY_READ | KEY_WOW64_64KEY, &hKey) == ERROR_SUCCESS) {
-            isActive = CheckSubkeys(hKey);
-            RegCloseKey(hKey);
-        }
-    }
-
-    return isActive;
-}
-
-bool IsMicrophoneActive(std::wstring* outAppName = nullptr) {
-    return IsDeviceActiveViaRegistry(L"microphone", outAppName);
-}
-
-bool IsCameraActive(std::wstring* outAppName = nullptr) {
-    return IsDeviceActiveViaRegistry(L"webcam", outAppName);
-}
-
-void UpdateProgressSnapshot() {
-    const int progress = Wh_GetIntValue(L"ProgressPercent", -1);
-    std::lock_guard lock(g_stateMutex);
-    g_state.progress.active = progress >= 0 && progress <= 100;
-    g_state.progress.percent = ClampInt(progress, 0, 100);
-}
-
-void UpdatePrivacyIndicators() {
-    std::wstring micApp;
-    std::wstring camApp;
-    const bool mic = (g_settings.privacyDots && g_settings.privacyDotsMic) ? IsMicrophoneActive(&micApp) : false;
-    const bool cam = (g_settings.privacyDots && g_settings.privacyDotsCam) ? IsCameraActive(&camApp) : false;
-    std::lock_guard lock(g_stateMutex);
-    g_state.system.micActive = mic;
-    g_state.system.cameraActive = cam;
-    g_state.system.micApp = micApp;
-    g_state.system.cameraApp = camApp;
 }
 
 std::wstring ReadClipboardText(HWND hwnd) {
@@ -22270,118 +22102,6 @@ std::vector<IslandKind> ChooseActivities(const SharedState& state, const Setting
     return activities;
 }
 
-constexpr UINT WM_APP_CAPSLOCK = WM_APP + 0x444;
-HHOOK g_keyboardHook = nullptr;
-HANDLE g_keyboardThread = nullptr;
-DWORD g_keyboardThreadId = 0;
-
-// Deliberately does nothing but forward the event.
-//
-// This used to write g_state.capsLock here, under g_stateMutex, before posting.
-// Two problems with that. It recorded the pill even when the Caps Lock module was
-// switched off, because the setting is only checked once the message reaches the
-// window thread -- so the pill still appeared for its full 2.5s. And a
-// WH_KEYBOARD_LL callback runs inline on the input path, blocking every keystroke
-// system-wide until it returns, so taking a lock that the render, weather or
-// media threads also hold risked stalling typing on the whole desktop.
-//
-// The WM_APP_CAPSLOCK handler writes exactly the same fields on the window
-// thread, after checking the setting. Nothing is lost by only posting.
-LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam) {
-    if (nCode == HC_ACTION) {
-        if (wParam == WM_KEYUP || wParam == WM_SYSKEYUP) {
-            auto* kbd = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
-            if (kbd->vkCode == VK_CAPITAL || kbd->vkCode == VK_NUMLOCK) {
-                const bool capsOn = (GetKeyState(VK_CAPITAL) & 0x0001) != 0;
-                const bool numOn = (GetKeyState(VK_NUMLOCK) & 0x0001) != 0;
-                if (HWND hwnd = g_hwnd) {
-                    const LPARAM state = (capsOn ? 1 : 0) | (numOn ? 2 : 0);
-                    PostMessageW(hwnd, WM_APP_CAPSLOCK, kbd->vkCode, state);
-                }
-            }
-        }
-    }
-    return CallNextHookEx(g_keyboardHook, nCode, wParam, lParam);
-}
-
-// A system-wide WH_KEYBOARD_LL puts this process on the path of every keystroke
-// on the desktop, so it is only installed while it has something to report. The
-// hook exists solely to notice Caps Lock and Num Lock for the indicator pill;
-// with that module off it was still running for nothing.
-static bool CapsLockHookWanted() {
-    return g_settings.capsLock;
-}
-
-// Wakes the keyboard thread so it re-evaluates whether the hook is needed.
-void NotifyKeyboardThreadSettingChanged() {
-    if (g_keyboardThreadId != 0) {
-        PostThreadMessageW(g_keyboardThreadId, WM_NULL, 0, 0);
-    }
-}
-
-DWORD WINAPI KeyboardThreadProc(void*) {
-    // Bounded by the stop event rather than an open-ended Sleep loop, so an early
-    // unload cannot leave this spinning while waiting for a window that is never
-    // going to appear.
-    while (!g_hwnd && WaitForSingleObject(g_stopEvent, 10) == WAIT_TIMEOUT) {
-    }
-
-    bool quit = false;
-    while (!quit && WaitForSingleObject(g_stopEvent, 0) == WAIT_TIMEOUT) {
-        const bool wanted = CapsLockHookWanted();
-        if (wanted && !g_keyboardHook) {
-            g_keyboardHook = SetWindowsHookExW(WH_KEYBOARD_LL, LowLevelKeyboardProc, nullptr, 0);
-        } else if (!wanted && g_keyboardHook) {
-            UnhookWindowsHookEx(g_keyboardHook);
-            g_keyboardHook = nullptr;
-        }
-
-        // A low-level hook is delivered through the installing thread's message
-        // queue, so this has to keep pumping while the hook is up.
-        MSG msg;
-        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-            if (msg.message == WM_QUIT) {
-                quit = true;
-                break;
-            }
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-        if (quit) {
-            break;
-        }
-
-        // Blocks until the stop event fires, a message arrives, or the timeout.
-        // LoadSettings posts a WM_NULL when the module is toggled so the hook is
-        // reconciled at once; the timeout is only a backstop. A timed wait, not a
-        // spin, so an idle keyboard thread costs nothing.
-        MsgWaitForMultipleObjects(1, &g_stopEvent, FALSE, 1000, QS_ALLINPUT);
-    }
-
-    if (g_keyboardHook) {
-        UnhookWindowsHookEx(g_keyboardHook);
-        g_keyboardHook = nullptr;
-    }
-    return 0;
-}
-
-// --- Low-level mouse hook: wakes the parked render thread when the cursor
-// approaches where the (currently OS-hidden) island sits, so hover-to-unhide
-// keeps working without polling GetCursorPos every frame.
-HHOOK g_mouseHook = nullptr;
-HANDLE g_mouseThread = nullptr;
-DWORD g_mouseThreadId = 0;
-
-// Wakes the mouse thread so it re-evaluates whether the wake hook is needed.
-// Posted whenever the island parks or unparks, so the hook is installed and
-// removed in step with that rather than on the thread's backstop timeout.
-inline void NotifyMouseThreadParkedChanged() {
-    if (g_mouseThreadId != 0) {
-        PostThreadMessageW(g_mouseThreadId, WM_NULL, 0, 0);
-    }
-}
-std::atomic<int64_t> g_lastMouseWakeCheckMs = 0;
-
 LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
     if (nCode == HC_ACTION && wParam == WM_MOUSEMOVE &&
         g_settings.unhideOnHover &&
@@ -23397,23 +23117,6 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             // and get drained by the PeekMessage pump.
             return 0;
 
-        case WM_APP_CAPSLOCK: {
-            if (!g_settings.capsLock) return 0;
-            bool isNum = (wParam == VK_NUMLOCK);
-            bool capsOn = (lParam & 1) != 0;
-            bool numOn = (lParam & 2) != 0;
-            {
-                std::lock_guard lock(g_stateMutex);
-                g_state.capsLock.active = true;
-                g_state.capsLock.capsOn = capsOn;
-                g_state.capsLock.numOn = numOn;
-                g_state.capsLock.isNumEvent = isNum;
-                g_state.capsLock.expiresAt = NowSeconds() + 2.5;
-            }
-            TriggerNudge();
-            return 0;
-        }
-
         case WM_POWERBROADCAST: {
             if (wParam == PBT_APMRESUMESUSPEND || wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMECRITICAL) {
                 if (g_settingsChangedEvent) {
@@ -24298,10 +24001,8 @@ DWORD WINAPI RenderThreadProc(void*) {
     auto previousFrame = std::chrono::steady_clock::now();
     auto nextFrameTarget = previousFrame;
     double nextBatteryPoll = 0.0;
-    double nextProgressPoll = 0.0;
     double nextSystemPoll = 0.0;
     double nextBrightnessPoll = 0.0;
-    double nextPrivacyPoll = 0.0;
     bool wasManuallyHidden = false;
     bool wasAutoHiddenParked = false;
     bool parkedForFullscreen = false;
@@ -24436,14 +24137,6 @@ DWORD WINAPI RenderThreadProc(void*) {
         if (now >= nextBatteryPoll) {
             UpdateBatterySnapshot();
             nextBatteryPoll = now + 15.0;
-        }
-        if (now >= nextProgressPoll) {
-            UpdateProgressSnapshot();
-            nextProgressPoll = now + 0.25;
-        }
-        if (!pollBusy && now >= nextPrivacyPoll) {
-            UpdatePrivacyIndicators();
-            nextPrivacyPoll = now + 2.0;  // poll every 2 s
         }
 
         bool timerJustCompleted = false;
@@ -25305,7 +24998,6 @@ bool StartThreads() {
     g_audioThread = CreateThread(nullptr, 0, AudioThreadProc, nullptr, 0, nullptr);
     g_weatherThread = CreateThread(nullptr, 0, WeatherThreadProc, nullptr, 0, nullptr);
     g_lyricsThread = CreateThread(nullptr, 0, LyricsThreadProc, nullptr, 0, nullptr);
-    g_keyboardThread = CreateThread(nullptr, 0, KeyboardThreadProc, nullptr, 0, &g_keyboardThreadId);
     g_mouseThread = CreateThread(nullptr, 0, MouseThreadProc, nullptr, 0, &g_mouseThreadId);
 #if DYNAMIC_ISLAND_HAS_USER_NOTIFICATION_LISTENER
     g_notificationThread = CreateThread(nullptr, 0, NotificationThreadProc, nullptr, 0, nullptr);
@@ -25318,9 +25010,6 @@ bool StartThreads() {
 
 void StopThreads() {
     UnsubscribeDndNotification();
-    if (g_keyboardThreadId != 0) {
-        PostThreadMessageW(g_keyboardThreadId, WM_QUIT, 0, 0);
-    }
     if (g_mouseThreadId != 0) {
         PostThreadMessageW(g_mouseThreadId, WM_QUIT, 0, 0);
     }
@@ -25328,7 +25017,7 @@ void StopThreads() {
         SetEvent(g_stopEvent);
     }
 
-    HANDLE handles[] = {g_renderThread, g_mediaThread, g_audioThread, g_weatherThread, g_lyricsThread, g_notificationThread, g_keyboardThread, g_mouseThread, g_bluetoothThread};
+    HANDLE handles[] = {g_renderThread, g_mediaThread, g_audioThread, g_weatherThread, g_lyricsThread, g_notificationThread, g_mouseThread, g_bluetoothThread};
     for (HANDLE handle : handles) {
         if (handle) {
             WaitForSingleObject(handle, 3000);
@@ -25342,8 +25031,6 @@ void StopThreads() {
     g_weatherThread = nullptr;
     g_lyricsThread = nullptr;
     g_notificationThread = nullptr;
-    g_keyboardThread = nullptr;
-    g_keyboardThreadId = 0;
     g_mouseThread = nullptr;
     g_mouseThreadId = 0;
     g_bluetoothThread = nullptr;
