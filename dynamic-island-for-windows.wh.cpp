@@ -1619,15 +1619,6 @@ Settings g_settings;
 // opposite order.
 std::mutex g_settingsMutex;
 
-// Wake the hook thread so it can install/remove the narrowly gated dock-hover
-// hook promptly after the parked state changes.
-void NotifyMouseThreadParkedChanged() {
-    const DWORD threadId = g_mouseThreadId;
-    if (threadId != 0) {
-        PostThreadMessageW(threadId, WM_NULL, 0, 0);
-    }
-}
-
 // Returns a private copy of the current settings. Callers then read from the
 // copy for the rest of the frame, which also means a settings change landing
 // mid-frame can't tear a single render across two configurations.
@@ -1656,6 +1647,15 @@ HHOOK g_mouseHook = nullptr;
 HANDLE g_mouseThread = nullptr;
 DWORD g_mouseThreadId = 0;
 std::atomic<int64_t> g_lastMouseWakeCheckMs{0};
+
+// Wake the hook thread so it can install/remove the narrowly gated dock-hover
+// hook promptly after the parked state changes.
+void NotifyMouseThreadParkedChanged() {
+    const DWORD threadId = g_mouseThreadId;
+    if (threadId != 0) {
+        PostThreadMessageW(threadId, WM_NULL, 0, 0);
+    }
+}
 
 #if DYNAMIC_ISLAND_HAS_USER_NOTIFICATION_LISTENER
 HANDLE g_notificationAccessEvent = nullptr;
