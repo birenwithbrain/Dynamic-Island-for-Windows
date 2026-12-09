@@ -137,9 +137,9 @@ class SourceContractTests(unittest.TestCase):
 
     def test_windhawk_build_script_uses_the_installed_toolchain(self):
         for marker in (
-            r"Compiler\\bin\\clang\\+\\+.exe",
+            r"Compiler\bin\clang++.exe",
             "windhawk_api.h",
-            r"Engine\\<version>\\64\\windhawk.lib",
+            r"Engine\<version>\64\windhawk.lib",
             "-std=c++23",
             "x86_64-w64-mingw32",
             "-DWH_MOD",
