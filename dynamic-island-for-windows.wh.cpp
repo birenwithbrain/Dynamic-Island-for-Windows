@@ -9803,6 +9803,13 @@ constexpr wchar_t kLookupUserAgent[] =
 std::atomic<uint64_t> g_lookupRequestSeq{0};
 bool g_lookupHotkeyRegistered = false;
 
+// Shared HTTPS POST helper is implemented by the Shazam networking module.
+namespace ShazamId {
+    HttpResult ShazamId::HttpPostJson(const wchar_t* host, const std::wstring& path,
+                            const std::string& body, const wchar_t* userAgent,
+                            const wchar_t* headers);
+}
+
 namespace QuickLookup {
 
 constexpr double kPanelIdleSeconds = 25.0;       // panel closes this long after the last key / mouse move
@@ -10514,10 +10521,6 @@ bool ExtractFirstArray(const std::string& json, const char* key, std::string* ar
     return false;
 }
 
-// HttpPostJson is implemented in the Shazam networking section below.
-HttpResult HttpPostJson(const wchar_t* host, const std::wstring& path, const std::string& body,
-                        const wchar_t* userAgent, const wchar_t* headers);
-
 Outcome LookupGemini(const std::wstring& query, Result* out) {
 #if !defined(DYNAMIC_ISLAND_STANDALONE)
     (void)query; (void)out;
@@ -10539,7 +10542,7 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
     const std::wstring headers =
         L"Content-Type: application/json; charset=utf-8\r\nX-Goog-Api-Key: " +
         std::wstring(apiKey.begin(), apiKey.end()) + L"\r\n";
-    HttpResult response = HttpPostJson(
+    HttpResult response = ShazamId::HttpPostJson(
         L"generativelanguage.googleapis.com", path, groundedBody,
         L"DynamicIslandForWindows/1.0 QuickLookup", headers.c_str());
     bool isGrounded = response.ok && response.status == 200;
@@ -10547,7 +10550,7 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
     // If the provider rejects the tool, retry plain Gemini instead of failing lookup.
     if (!isGrounded && response.ok &&
         (response.status == 400 || response.status == 403 || response.status == 404)) {
-        response = HttpPostJson(
+        response = ShazamId::HttpPostJson(
             L"generativelanguage.googleapis.com", path, prompt,
             L"DynamicIslandForWindows/1.0 QuickLookup", headers.c_str());
     }
@@ -11683,7 +11686,7 @@ CaptureOutcome CaptureAudio(bool useMic, int seconds, uint64_t id) {
 }
 
 // ── HTTP + response parsing ──────────────────────────────────────────────────
-HttpResult HttpPostJson(const wchar_t* host, const std::wstring& path, const std::string& body,
+HttpResult ShazamId::HttpPostJson(const wchar_t* host, const std::wstring& path, const std::string& body,
                         const wchar_t* userAgent, const wchar_t* headers) {
     HttpResult result;
     if (!IsAllowedHttpPostHost(host) || !IsSafeHttpPath(path.c_str()) ||
@@ -11912,7 +11915,7 @@ void RunRecognition(uint64_t id, bool useMic, int seconds) {
         L"?sync=true&webv3=true&sampling=true&connected=&shazamapiversion=v3&sharehub=true"
         L"&hubv5minorversion=v5.1&hidelb=true&video=v3";
 
-    const HttpResult res = HttpPostJson(
+    const HttpResult res = ShazamId::HttpPostJson(
         L"amp.shazam.com", path, body, kUserAgent,
         L"Content-Type: application/json\r\nContent-Language: en_US\r\n");
 
