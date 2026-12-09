@@ -10682,8 +10682,16 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
                response.ok ? 1 : 0, response.status, response.body.size());
     }
     if (!response.ok || response.status != 200) {
-        Wh_Log(L"Quick Lookup Gemini: HTTP request failed; transport=%d HTTP=%u.",
-               response.ok ? 1 : 0, response.status);
+        std::string errorMessageRaw;
+        if (ExtractJsonStringField(response.body, "message", &errorMessageRaw) &&
+            !errorMessageRaw.empty()) {
+            const std::wstring errorMessage = Utf8ToWide(JsonStringUnescape(errorMessageRaw));
+            Wh_Log(L"Quick Lookup Gemini: provider error HTTP=%u: %s",
+                   response.status, errorMessage.c_str());
+        } else {
+            Wh_Log(L"Quick Lookup Gemini: HTTP request failed; transport=%d HTTP=%u (no provider message).",
+                   response.ok ? 1 : 0, response.status);
+        }
         return Outcome::Failed;
     }
 
