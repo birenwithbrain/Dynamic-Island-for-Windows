@@ -10515,21 +10515,42 @@ bool ReadGeminiApiKey(std::string* key) {
     }
 
     key->assign(buffer, bytesRead);
-    while (!key->empty() && (key->back() == '\r' || key->back() == '\n' ||
-                             key->back() == ' ' || key->back() == '\t')) key->pop_back();
+
+    // Notepad and other Windows editors may save UTF-8 with a leading BOM.
+    // It is a file signature, not part of the API key.
+    if (key->size() >= 3 &&
+        static_cast<unsigned char>((*key)[0]) == 0xEF &&
+        static_cast<unsigned char>((*key)[1]) == 0xBB &&
+        static_cast<unsigned char>((*key)[2]) == 0xBF) {
+        key->erase(0, 3);
+    }
+
+    // Ignore ordinary surrounding whitespace from text-file formatting.
+    auto isKeyWhitespace = [](unsigned char c) {
+        return c == ' ' || c == '\t' || c == '\r' || c == '\n' ||
+               c == '\v' || c == '\f';
+    };
+    while (!key->empty() && isKeyWhitespace(static_cast<unsigned char>(key->back()))) {
+        key->pop_back();
+    }
     size_t first = 0;
-    while (first < key->size() && ((*key)[first] == ' ' || (*key)[first] == '\t' ||
-                                   (*key)[first] == '\r' || (*key)[first] == '\n')) ++first;
+    while (first < key->size() && isKeyWhitespace(static_cast<unsigned char>((*key)[first]))) {
+        ++first;
+    }
     if (first) key->erase(0, first);
     if (key->empty()) {
         Wh_Log(L"Gemini: API key file contains no key");
         return false;
     }
-    for (unsigned char c : *key) {
+
+    for (size_t i = 0; i < key->size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>((*key)[i]);
         if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
               (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+            // Log only the byte position and value, never the key itself.
+            Wh_Log(L"Gemini: API key file contains invalid byte 0x%02X at position %zu",
+                   static_cast<unsigned int>(c), i);
             key->clear();
-            Wh_Log(L"Gemini: API key file contains invalid characters");
             return false;
         }
     }
