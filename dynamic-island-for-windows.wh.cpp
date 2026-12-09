@@ -3927,10 +3927,22 @@ void Sync(HWND island, POINT origin, const D2D1_RECT_F* rects, const float* radi
                      g_lastSync.material == static_cast<int>(material) &&
                      g_lastSync.color == color && g_lastSync.state == state &&
                      g_lastSync.notch == notch;
-    if (unchanged && count > 0 && g_slots[0].hwnd && g_slots[0].visible) {
-        // If another always-on-top window slipped between the island and its backdrop, restack.
-        if (GetWindow(island, GW_HWNDNEXT) != g_slots[0].hwnd) {
-            unchanged = false;
+    if (unchanged) {
+        // Backdrop windows form a z-order chain immediately below the island.
+        // Checking only slot 0 can miss slot 1 being covered or displaced, leaving
+        // one side of a split island without its material until another layout change.
+        HWND previous = island;
+        for (int i = 0; i < count; ++i) {
+            if (!geom[i].valid) {
+                continue;
+            }
+            const Slot& slot = g_slots[i];
+            if (!slot.hwnd || !slot.visible ||
+                GetWindow(previous, GW_HWNDNEXT) != slot.hwnd) {
+                unchanged = false;
+                break;
+            }
+            previous = slot.hwnd;
         }
     }
     if (unchanged) {
