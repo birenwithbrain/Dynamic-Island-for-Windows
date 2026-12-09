@@ -7006,7 +7006,8 @@ bool IsAllowedHttpGetHost(const wchar_t* host) {
 }
 
 bool IsAllowedHttpPostHost(const wchar_t* host) {
-    return host && _wcsicmp(host, L"amp.shazam.com") == 0;
+    return host && (_wcsicmp(host, L"amp.shazam.com") == 0 ||
+                    _wcsicmp(host, L"generativelanguage.googleapis.com") == 0);
 }
 
 bool DisableHttpRedirects(HINTERNET request) {
@@ -9809,8 +9810,8 @@ constexpr double kResultSeconds = kPanelIdleSeconds;
 constexpr double kMessageSeconds = kPanelIdleSeconds;
 constexpr size_t kRecentCapacity = 12;
 constexpr double kLoadingTimeoutSeconds = 30.0;  // upper bound for "Looking up..."
-constexpr size_t kMaxQueryChars = 80;            // longer text is never sent anywhere
-constexpr size_t kMaxBodyChars = 360;            // pre-cap on a definition
+constexpr size_t kMaxQueryChars = 1000;          // bounded natural-language question
+constexpr size_t kMaxBodyChars = 1100;            // bounded Gemini answer
 constexpr size_t kMaxExtractSentences = 3;
 constexpr size_t kMaxExtractChars = 320;
 constexpr size_t kCacheCapacity = 40;
@@ -10397,31 +10398,159 @@ Outcome LookupWiktionary(const std::wstring& word, Result* out) {
     return Outcome::NotFound;
 }
 
-// ---- router -----------------------------------------------------------------------
-// Single words:  Wiktionary -> dictionaryapi.dev (backup) -> Wikipedia
-// Phrases:       Wikipedia  -> Wiktionary (idioms like "kick the bucket")
-// To add a source: write LookupXxx() above and add one attempt() line below.
-Outcome LookupText(const std::wstring& query, Result* out) {
-    const bool singleWord = query.find(L' ') == std::wstring::npos;
+// ---- Gemini Quick Lookup ----------------------------------------------------------
+// The key is deliberately read from a local text file beside the standalone app:
+// <exe folder>\config\gemini_api_key.txt. It is never logged or persisted by the app.
+#if defined(DYNAMIC_ISLAND_STANDALONE)
+bool ReadGeminiApiKey(std::string* key) {
+    if (!key) return false;
+    wchar_t exePath[MAX_PATH]{};
+    const DWORD length = GetModuleFileNameW(nullptr, exePath, ARRAYSIZE(exePath));
+    if (length == 0 || length >= ARRAYSIZE(exePath)) return false;
+    std::wstring path(exePath, length);
+    const size_t slash = path.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) return false;
+    path.resize(slash + 1);
+    path += L"config\\gemini_api_key.txt";
 
-    bool anyFailed = false;
-    auto attempt = [&](Outcome outcome) -> bool {
-        if (outcome == Outcome::Found) return true;
-        if (outcome == Outcome::Failed) anyFailed = true;
-        return false;
-    };
-
-    if (singleWord) {
-        if (attempt(LookupWiktionary(query, out))) return Outcome::Found;
-        if (attempt(LookupDictionary(query, out))) return Outcome::Found;
-        if (attempt(LookupWikipedia(query, out))) return Outcome::Found;
-    } else {
-        if (attempt(LookupWikipedia(query, out))) return Outcome::Found;
-        if (attempt(LookupWiktionary(query, out))) return Outcome::Found;
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    char buffer[4097]{};
+    DWORD read = 0;
+    const BOOL ok = ReadFile(file, buffer, 4096, &read, nullptr);
+    CloseHandle(file);
+    if (!ok || read == 0 || read > 4096) return false;
+    key->assign(buffer, read);
+    while (!key->empty() && (key->back() == '\r' || key->back() == '\n' ||
+                             key->back() == ' ' || key->back() == '\t')) key->pop_back();
+    size_t first = 0;
+    while (first < key->size() && ((*key)[first] == ' ' || (*key)[first] == '\t' ||
+                                   (*key)[first] == '\r' || (*key)[first] == '\n')) ++first;
+    if (first) key->erase(0, first);
+    if (key->empty()) return false;
+    for (unsigned char c : *key) {
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+              (c >= '0' && c <= '9') || c == '_' || c == '-')) return false;
     }
+    return true;
+}
+#endif
 
-    // "Nothing there" is only cacheable if every source gave a definite answer.
-    return anyFailed ? Outcome::Failed : Outcome::NotFound;
+std::string Utf8FromWide(const std::wstring& value) {
+    if (value.empty()) return {};
+    const int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(),
+                                           static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+    if (bytes <= 0) return {};
+    std::string utf8(static_cast<size_t>(bytes), '\0');
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(),
+                            static_cast<int>(value.size()), utf8.data(), bytes, nullptr, nullptr) != bytes) {
+        return {};
+    }
+    return utf8;
+}
+
+std::string JsonQuoteUtf8(const std::wstring& value) {
+    const std::string utf8 = Utf8FromWide(value);
+    std::string out = "\"";
+    for (unsigned char c : utf8) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    const char hex[] = "0123456789abcdef";
+                    out += "\\u00";
+                    out.push_back(hex[(c >> 4) & 0x0f]);
+                    out.push_back(hex[c & 0x0f]);
+                } else {
+                    out.push_back(static_cast<char>(c));
+                }
+        }
+    }
+    out.push_back('"');
+    return out;
+}
+
+bool ExtractFirstArray(const std::string& json, const char* key, std::string* arrayOut) {
+    if (!arrayOut) return false;
+    const std::string marker = std::string("\"") + key + "\":[";
+    const size_t markerPos = json.find(marker);
+    if (markerPos == std::string::npos) return false;
+    const size_t start = markerPos + marker.size() - 1;
+    int depth = 0;
+    bool inString = false, escaped = false;
+    for (size_t i = start; i < json.size(); ++i) {
+        const char c = json[i];
+        if (inString) {
+            if (escaped) escaped = false;
+            else if (c == '\\') escaped = true;
+            else if (c == '"') inString = false;
+            continue;
+        }
+        if (c == '"') inString = true;
+        else if (c == '[') ++depth;
+        else if (c == ']' && --depth == 0) {
+            *arrayOut = json.substr(start, i - start + 1);
+            return true;
+        }
+    }
+    return false;
+}
+
+Outcome LookupGemini(const std::wstring& query, Result* out) {
+#if !defined(DYNAMIC_ISLAND_STANDALONE)
+    (void)query; (void)out;
+    return Outcome::Failed;
+#else
+    std::string apiKey;
+    if (!ReadGeminiApiKey(&apiKey)) return Outcome::Failed;
+
+    const std::string body =
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":" +
+        JsonQuoteUtf8(query) +
+        "}]}],\"tools\":[{\"google_search\":{}}],"
+        "\"generationConfig\":{\"temperature\":1.0,\"maxOutputTokens\":512}}";
+    const std::wstring path = L"/v1beta/models/gemini-2.5-flash:generateContent";
+    const std::wstring headers =
+        L"Content-Type: application/json; charset=utf-8\r\nX-Goog-Api-Key: " +
+        std::wstring(apiKey.begin(), apiKey.end()) + L"\r\n";
+    const HttpResult response = HttpPostJson(
+        L"generativelanguage.googleapis.com", path, body,
+        L"DynamicIslandForWindows/1.0 QuickLookup", headers.c_str());
+    if (!response.ok || response.status != 200) return Outcome::Failed;
+
+    std::string candidates;
+    if (!ExtractFirstArray(response.body, "candidates", &candidates)) return Outcome::NotFound;
+    const std::vector<std::string> items = SplitJsonObjectArray(candidates);
+    if (items.empty()) return Outcome::NotFound;
+
+    std::string content;
+    if (!ExtractJsonStringField(items.front(), "text", &content) || content.empty()) {
+        return Outcome::NotFound;
+    }
+    const std::wstring answer = CollapseWhitespace(JsonStringUnescape(content));
+    if (answer.empty()) return Outcome::NotFound;
+
+    Result result;
+    result.title = query;
+    result.subtitle = L"Gemini 2.5 Flash · Google Search";
+    result.body = ClipToChars(answer, kMaxBodyChars);
+    result.source = L"Gemini";
+    *out = std::move(result);
+    return Outcome::Found;
+#endif
+}
+
+// Gemini is the sole Quick Lookup provider. Search grounding is enabled for
+// current information; a missing key or network/API failure is not cached.
+Outcome LookupText(const std::wstring& query, Result* out) {
+    return LookupGemini(query, out);
 }
 
 // ---- publishing ---------------------------------------------------------------------
