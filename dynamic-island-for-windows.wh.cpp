@@ -12015,7 +12015,6 @@ void DismissTransientState() {
     g_state.device.active = false;
     g_state.bluetoothDevice.active = false;
     g_state.battery.active = false;
-    Wh_SetIntValue(L"ProgressPercent", -1);
 }
 
 // ── Media source menu (right-click submenu and the dock's "+N" list) ─────────
