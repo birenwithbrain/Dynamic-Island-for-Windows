@@ -1,57 +1,73 @@
 # Standalone Windows Application
 
-This directory is reserved for the native application. It is intentionally separate from the Windhawk mod.
+This is a separate native Windows application. It does not load into Windhawk and does not use the Windhawk mod host.
 
-## Direction
+## Current prototype
 
-- Language: C++23.
-- Platform: native Win32 / Windows APIs.
-- Rendering: Direct2D and DirectWrite.
-- Build: CMake with a Windows toolchain.
-- Packaging: evaluate MSIX or sparse-package identity where required by Windows media-session and notification APIs.
+The first native shell is a small always-on-top overlay with a live clock. It validates the standalone window, rendering, timer, and Windows build pipeline before feature migration.
 
-## Planned layout
+The preview currently supports:
+- Native Win32 application entry point and message loop.
+- Direct2D and DirectWrite rendering.
+- Always-on-top, non-activating overlay window.
+- Live local clock.
+- Right-click menu to exit.
 
-```text
-standalone/
-├── CMakeLists.txt
-├── app/
-│   ├── main.cpp
-│   ├── application.*
-│   ├── island_window.*
-│   └── settings.*
-├── features/
-│   ├── media/
-│   ├── clock/
-│   ├── weather/
-│   ├── lyrics/
-│   ├── visualizer/
-│   ├── hardware/
-│   ├── notifications/
-│   ├── bluetooth/
-│   ├── shazam/
-│   └── lookup/
-├── platform/
-│   ├── audio/
-│   ├── networking/
-│   ├── rendering/
-│   ├── storage/
-│   └── windows/
-├── packaging/
-└── tests/
-```
+This is a foundation build, not the complete Dynamic Island feature set. Media, weather, lyrics, visualizer, hardware telemetry, notifications, Bluetooth, Shazam, and manual lookup still need to be ported and validated independently.
 
-## Architecture rules
+## Build without installing development tools locally
 
-- Features are independent modules with explicit start, stop, and settings lifecycles.
-- Background work is cancellable and reports results to the UI through a controlled message/event boundary.
-- Network access goes through one policy-enforcing client. Feature modules do not create ad-hoc WinHTTP sessions.
-- Audio capture is demand-driven. Microphone use is a separate opt-in from system loopback.
-- Clipboard access is not part of the application.
-- Settings and caches use a documented per-user location. Secrets are not stored in plaintext.
-- Notifications and media-session access are implemented against the actual Windows capability and package-identity requirements for the supported OS versions.
-- The overlay must not require global keyboard hooks. Any global input hook requires a written justification, narrow behavior, and a lifecycle test.
+GitHub Actions builds the x64 executable on a Windows runner. After a successful run:
 
-## Build status
+1. Open the repository Actions tab.
+2. Select the workflow named Build standalone Windows app.
+3. Open the latest successful run on the security-audit branch.
+4. Download the DynamicIsland-windows-x64 artifact and extract it.
+5. Run DynamicIsland.exe.
 
-Scaffolding only. No executable, installer, or runtime behavior is implemented in this directory yet. The Windows build and packaging requirements must be validated before claiming support.
+The preview uses Windows built-in Win32, Direct2D, DirectWrite, and Desktop Window Manager APIs. The MSVC runtime is linked statically for this build.
+
+## Local developer build
+
+On a Windows development machine with Visual Studio 2022 C++ tools and CMake, run these commands in PowerShell:
+
+    cmake -S standalone -B build/standalone -A x64
+    cmake --build build/standalone --config Release
+
+## Planned architecture
+
+    standalone/
+    ├── CMakeLists.txt
+    ├── app/
+    │   └── main.cpp
+    ├── features/
+    │   ├── media/
+    │   ├── clock/
+    │   ├── weather/
+    │   ├── lyrics/
+    │   ├── visualizer/
+    │   ├── hardware/
+    │   ├── notifications/
+    │   ├── bluetooth/
+    │   ├── shazam/
+    │   └── lookup/
+    ├── platform/
+    │   ├── audio/
+    │   ├── networking/
+    │   ├── rendering/
+    │   ├── storage/
+    │   └── windows/
+    ├── packaging/
+    └── tests/
+
+## Porting rules
+
+- Reuse feature logic only where it is independent of Windhawk.
+- Replace Windhawk callbacks, settings, hooks, logging, and lifecycle APIs with native application services.
+- Keep network access behind one policy-enforcing client.
+- Make background work cancellable and stop all workers on application exit.
+- Keep system-audio capture demand-driven; microphone capture remains a separate opt-in.
+- Do not add clipboard monitoring or the previously excluded features.
+- Verify Windows package identity and capabilities before implementing APIs that require them, especially notification access and media-session integration.
+
+The standalone app is developed and validated independently from the Windhawk mod. The main branch remains untouched.
