@@ -173,9 +173,8 @@ class SourceContractTests(unittest.TestCase):
         apply_start = self.source.index("bool ApplyAccent(Slot& s")
         apply_end = self.source.index("void ClearAccent", apply_start)
         apply = self.source[apply_start:apply_end]
-        self.assertIn("policy.accentFlags = 0;", apply)
+        self.assertIn("policy.accentFlags = 0x10;", apply)
         self.assertIn("if (!g_setWca(s.hwnd, &data))", apply)
-        self.assertNotIn("policy.accentFlags = 0x10", apply)
 
         place_start = self.source.index("bool PlaceSlot(Slot& s")
         place_end = self.source.index("// Called after every presented frame", place_start)
@@ -183,7 +182,8 @@ class SourceContractTests(unittest.TestCase):
         self.assertLess(place.index("SetWindowPos("), place.index("UpdateRegion("))
         self.assertLess(place.index("UpdateRegion("), place.index("ApplyAccent("))
         self.assertLess(place.index("ApplyAccent("), place.index("ShowWindow("))
-        self.assertIn("moved || regionChanged || !wasVisible", place)
+        self.assertIn("geometryChanged || !wasVisible", place)
+        self.assertNotIn("moved || regionChanged || !wasVisible", place)
 
     def test_mouse_hook_is_gated_to_parked_unhide_behavior(self):
         self.assertIn("g_autoHiddenParked.load(std::memory_order_relaxed)", self.source)
