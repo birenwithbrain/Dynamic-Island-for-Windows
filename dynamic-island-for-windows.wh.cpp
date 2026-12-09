@@ -10653,35 +10653,18 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
     }
 
     const std::string prompt =
-        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":" +
+        "{\\"contents\\":[{\\"role\\":\\"user\\",\\"parts\\":[{\\"text\\":\\" + 
         JsonQuoteUtf8(query) +
-        "}]}],\"generationConfig\":{\"temperature\":1.0,\"maxOutputTokens\":512}}";
-    const std::string groundedBody =
-        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":" +
-        JsonQuoteUtf8(query) +
-        "}]}],\"tools\":[{\"google_search\":{}}],"
-        "\"generationConfig\":{\"temperature\":1.0,\"maxOutputTokens\":512}}";
+        "}]}],\\"generationConfig\\":{\\"temperature\\":1.0,\\"maxOutputTokens\\":512}}";
     const std::wstring path = L"/v1beta/models/gemini-3.8-flash:generateContent";
     const std::wstring headers =
-        L"Content-Type: application/json; charset=utf-8\r\nX-Goog-Api-Key: " +
-        std::wstring(apiKey.begin(), apiKey.end()) + L"\r\n";
+        L"Content-Type: application/json; charset=utf-8\\r\\nX-Goog-Api-Key: " +
+        std::wstring(apiKey.begin(), apiKey.end()) + L"\\r\\n";
     HttpResult response = HttpPostJsonEx(
-        L"generativelanguage.googleapis.com", path, groundedBody,
+        L"generativelanguage.googleapis.com", path, prompt,
         L"DynamicIslandForWindows/1.0 QuickLookup", headers.c_str());
-    bool isGrounded = response.ok && response.status == 200;
-    Wh_Log(L"Quick Lookup Gemini: grounded request transport=%d HTTP=%u responseBytes=%zu.",
+    Wh_Log(L"Quick Lookup Gemini: request transport=%d HTTP=%u responseBytes=%zu.",
            response.ok ? 1 : 0, response.status, response.body.size());
-    // Google Search grounding is not enabled on every free-tier project.
-    // If the provider rejects the tool, retry plain Gemini instead of failing lookup.
-    if (!isGrounded && response.ok &&
-        (response.status == 400 || response.status == 403 ||
-         response.status == 404 || response.status == 429)) {
-        response = HttpPostJsonEx(
-            L"generativelanguage.googleapis.com", path, prompt,
-            L"DynamicIslandForWindows/1.0 QuickLookup", headers.c_str());
-        Wh_Log(L"Quick Lookup Gemini: plain request fallback transport=%d HTTP=%u responseBytes=%zu.",
-               response.ok ? 1 : 0, response.status, response.body.size());
-    }
     if (!response.ok || response.status != 200) {
         std::string errorMessageRaw;
         if (ExtractJsonStringField(response.body, "message", &errorMessageRaw) &&
@@ -10722,38 +10705,9 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
 
     Result result;
     result.title = query;
-    result.subtitle = isGrounded
-        ? L"Gemini 3.8 Flash · Google Search"
-        : L"Gemini 3.8 Flash · no live search";
+    result.subtitle = L"Gemini 3.8 Flash · no live search";
     result.body = ClipToChars(answer, kMaxBodyChars);
     result.source = L"Gemini";
-
-    // Google Search grounding metadata includes source URLs. Keep a small,
-    // readable set in the existing secondary-text area so attribution is visible.
-    std::string groundingChunks;
-    if (isGrounded && ExtractFirstArray(response.body, "groundingChunks", &groundingChunks)) {
-        const auto chunks = SplitJsonObjectArray(groundingChunks);
-        std::vector<std::wstring> sources;
-        for (const auto& chunk : chunks) {
-            std::string uriRaw;
-            if (ExtractJsonStringField(chunk, "uri", &uriRaw)) {
-                const std::wstring uri = CollapseWhitespace(JsonStringUnescape(uriRaw));
-                if (uri.rfind(L"https://", 0) == 0 &&
-                    std::find(sources.begin(), sources.end(), uri) == sources.end()) {
-                    sources.push_back(uri);
-                    if (sources.size() == 2) break;
-                }
-            }
-        }
-        if (!sources.empty()) {
-            result.subtitle = L"Gemini 3.8 Flash · Google Search";
-            result.example = L"Sources: ";
-            for (size_t i = 0; i < sources.size(); ++i) {
-                if (i) result.example += L" · ";
-                result.example += ClipToChars(sources[i], 125);
-            }
-        }
-    }
 
     *out = std::move(result);
     return Outcome::Found;
