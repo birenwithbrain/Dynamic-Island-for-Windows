@@ -1,0 +1,108 @@
+"""Static guardrails for the reduced Windhawk source.
+
+Run from the repository root:
+    python -m unittest discover -s tests -v
+
+These checks are source-contract tests. They are not a C++ build, runtime test,
+malware scan, or substitute for Windows Sandbox validation.
+"""
+from pathlib import Path
+import re
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE_PATH = ROOT / "dynamic-island-for-windows.wh.cpp"
+
+
+class SourceContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = SOURCE_PATH.read_text(encoding="utf-8")
+        cls.lines = cls.source.splitlines()
+
+    def test_weather_and_shazam_are_opt_in_by_default(self):
+        self.assertRegex(self.source, r"(?m)^\s*- Weather:\s*false\s*$")
+        self.assertRegex(self.source, r"(?m)^\s*- SongRecognition:\s*false\s*$")
+        self.assertRegex(self.source, r"(?m)^\s*- SongRecognitionSource:\s*system\s*$")
+
+    def test_weather_requires_an_explicit_city(self):
+        self.assertIn("no city configured; skipping network request.", self.source)
+        self.assertIn('HttpGetEx(L"wttr.in"', self.source)
+        self.assertNotRegex(self.source, r"std::string\s+HttpGet\s*\(")
+
+    def test_http_get_is_https_allowlisted_and_bounded(self):
+        self.assertIn("if (!https || !IsAllowedHttpGetHost(host)", self.source)
+        self.assertIn("WINHTTP_OPTION_REDIRECT_POLICY_NEVER", self.source)
+        self.assertIn("kMaxHttpResponseBytes = 4u * 1024u * 1024u", self.source)
+        self.assertIn("char buffer[16 * 1024]", self.source)
+        self.assertIn("ReadHttpResponseBody(hRequest, result.body)", self.source)
+
+    def test_shazam_post_is_allowlisted_and_bounded(self):
+        self.assertIn("!IsAllowedHttpPostHost(host)", self.source)
+        self.assertIn("body.size() > 1024u * 1024u", self.source)
+        self.assertIn('L"amp.shazam.com"', self.source)
+
+    def test_shazam_payload_does_not_claim_a_fake_location(self):
+        self.assertIn('"timezone":"Etc/UTC"', self.source)
+        self.assertIn('"geolocation":{}', self.source)
+        self.assertNotIn('"latitude":45.0', self.source)
+        self.assertNotIn('"longitude":2.0', self.source)
+        self.assertNotIn('Europe/Paris', self.source)
+
+    def test_excluded_settings_are_forced_off(self):
+        required = (
+            "next.volume = false;",
+            "next.brightness = false;",
+            "next.clipboard = false;",
+            "next.progress = false;",
+            "next.capsLock = false;",
+            "next.timerEnabled = false;",
+            "next.fileTrayModule = false;",
+            "next.gameOverlay = false;",
+            "next.privacyDots = false;",
+        )
+        for setting in required:
+            with self.subTest(setting=setting):
+                self.assertIn(setting, self.source)
+
+    def test_clipboard_preview_and_file_tray_entry_points_are_detached(self):
+        forbidden = (
+            "AddClipboardFormatListener(hwnd)",
+            "RemoveClipboardFormatListener(hwnd)",
+            "case WM_CLIPBOARDUPDATE:",
+            "RegisterDragDrop(hwnd, dropTarget.Get())",
+            "case WM_DROPFILES:",
+            "    LoadFileTray();",
+        )
+        for marker in forbidden:
+            with self.subTest(marker=marker):
+                self.assertNotIn(marker, self.source)
+
+    def test_removed_device_and_keyboard_hooks_are_not_registered(self):
+        for marker in (
+            "case WM_DEVICECHANGE:",
+            "WH_KEYBOARD_LL",
+            "LowLevelKeyboardProc",
+            "KeyboardThreadProc",
+            "UpdatePrivacyIndicators",
+            "UpdateProgressSnapshot",
+        ):
+            with self.subTest(marker=marker):
+                self.assertNotIn(marker, self.source)
+
+    def test_quick_lookup_does_not_read_clipboard_on_open(self):
+        start = self.source.index("void StartQuickLookup(HWND hwnd)")
+        end = self.source.index("bool HandleLookupKeyDown(HWND hwnd", start)
+        lookup_open = self.source[start:end]
+        self.assertNotIn("ReadClipboardText", lookup_open)
+        self.assertIn("g_lookupUi.open = true;", lookup_open)
+
+    def test_mouse_hook_is_gated_to_parked_unhide_behavior(self):
+        self.assertIn("g_autoHiddenParked.load(std::memory_order_relaxed)", self.source)
+        self.assertIn("return g_settings.unhideOnHover &&", self.source)
+        self.assertNotIn("WH_KEYBOARD_LL", self.source)
+
+
+if __name__ == "__main__":
+    unittest.main()
