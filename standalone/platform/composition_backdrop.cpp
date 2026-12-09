@@ -132,7 +132,11 @@ struct GaussianBlurEffect
 
     HRESULT STDMETHODCALLTYPE GetEffectId(GUID* id) noexcept override {
         if (!id) return E_INVALIDARG;
-        *id = CLSID_D2D1GaussianBlur;
+        // D2D1 Gaussian Blur effect CLSID. Keep this TU self-contained instead
+        // of depending on a GUID definition supplied by a Windows SDK library.
+        static constexpr GUID kGaussianBlurClsid{
+            0x1feb6d69, 0x2fe6, 0x4ac9, {0x8c, 0x58, 0x1d, 0x7f, 0x93, 0xe7, 0xa6, 0xa5}};
+        *id = kGaussianBlurClsid;
         return S_OK;
     }
 
