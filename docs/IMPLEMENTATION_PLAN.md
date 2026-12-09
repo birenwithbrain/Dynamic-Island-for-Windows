@@ -79,5 +79,7 @@ Still to do:
 - `security-audit` exists from `main`; `main` has not been modified.
 - Security baseline, implementation plan, and standalone architecture note are committed.
 - Weather, Shazam, HTTP boundaries, and several excluded feature activation paths have been hardened.
-- A standard-library source-contract suite is included at `tests/test_source_contract.py` (run with `python -m unittest discover -s tests -v`).\n- No Windows build or runtime validation has been performed yet.
+- A standard-library source-contract suite is included at `tests/test_source_contract.py` (run with `python -m unittest discover -s tests -v`); the latest GitHub Actions run on this branch passed.
+- A local x64 Windhawk build script is available at `scripts/build-windhawk.ps1`, with instructions in `docs/BUILDING.md`.
+- The Windows DLL build and runtime validation have not been executed yet; the build script requires the Windhawk compiler, headers, and matching engine import library on a Windows machine.
 - The standalone directory currently contains architecture documentation only, not an executable project.
