@@ -7425,36 +7425,44 @@ std::wstring JsonStringUnescape(const std::string& raw) {
 // Finds "fieldName":"....." in a JSON blob and returns the raw (still
 // escaped) contents between the quotes. Returns false if missing or null.
 bool ExtractJsonStringField(const std::string& json, const char* fieldKey, std::string* outRaw) {
-    const std::string key = std::string("\"") + fieldKey + "\":\"";
-    size_t pos = json.find(key);
-    if (pos == std::string::npos) {
-        return false;
-    }
-    pos += key.size();
+    if (!fieldKey || !outRaw) return false;
+
+    const std::string marker = std::string("\"") + fieldKey + "\"";
+    size_t pos = json.find(marker);
+    if (pos == std::string::npos) return false;
+    pos += marker.size();
+
+    auto skipJsonWhitespace = [&](size_t& p) {
+        while (p < json.size() &&
+               (json[p] == ' ' || json[p] == '\n' || json[p] == '\r' || json[p] == '\t')) {
+            ++p;
+        }
+    };
+
+    skipJsonWhitespace(pos);
+    if (pos >= json.size() || json[pos++] != ':') return false;
+    skipJsonWhitespace(pos);
+    if (pos >= json.size() || json[pos++] != '"') return false;
 
     std::string result;
     bool escaped = false;
     for (size_t i = pos; i < json.size(); ++i) {
-        char c = json[i];
+        const char c = json[i];
         if (escaped) {
             result.push_back(c);
             escaped = false;
-            continue;
-        }
-        if (c == '\\') {
+        } else if (c == '\\') {
             result.push_back(c);
             escaped = true;
-            continue;
-        }
-        if (c == '"') {
-            *outRaw = result;
+        } else if (c == '"') {
+            *outRaw = std::move(result);
             return true;
+        } else {
+            result.push_back(c);
         }
-        result.push_back(c);
     }
     return false;
 }
-
 // Splits a top-level JSON array "[ {...}, {...} ]" into the substrings for
 // each object, respecting nested braces and quoted strings.
 std::vector<std::string> SplitJsonObjectArray(const std::string& json) {
@@ -10490,14 +10498,19 @@ bool ExtractFirstArray(const std::string& json, const char* key, std::string* ar
     size_t pos = json.find(marker);
     if (pos == std::string::npos) return false;
     pos += marker.size();
-    auto skipSpace = [&](size_t& p) {
-        while (p < json.size() && (json[p] == ' ' || json[p] == '\\n' ||
-               json[p] == '\\r' || json[p] == '\\t')) ++p;
+
+    auto skipJsonWhitespace = [&](size_t& p) {
+        while (p < json.size() &&
+               (json[p] == ' ' || json[p] == '\n' || json[p] == '\r' || json[p] == '\t')) {
+            ++p;
+        }
     };
-    skipSpace(pos);
+
+    skipJsonWhitespace(pos);
     if (pos >= json.size() || json[pos++] != ':') return false;
-    skipSpace(pos);
+    skipJsonWhitespace(pos);
     if (pos >= json.size() || json[pos] != '[') return false;
+
     const size_t arrayStart = pos;
     int depth = 0;
     bool inString = false, escaped = false;
@@ -10505,7 +10518,7 @@ bool ExtractFirstArray(const std::string& json, const char* key, std::string* ar
         const char c = json[i];
         if (inString) {
             if (escaped) escaped = false;
-            else if (c == '\\\\') escaped = true;
+            else if (c == '\\') escaped = true;
             else if (c == '"') inString = false;
             continue;
         }
@@ -10520,7 +10533,6 @@ bool ExtractFirstArray(const std::string& json, const char* key, std::string* ar
     }
     return false;
 }
-
 Outcome LookupGemini(const std::wstring& query, Result* out) {
 #if !defined(DYNAMIC_ISLAND_STANDALONE)
     (void)query; (void)out;
