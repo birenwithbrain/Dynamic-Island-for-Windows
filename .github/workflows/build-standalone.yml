@@ -6,6 +6,7 @@ on:
       - security-audit
     paths:
       - "standalone/**"
+      - "dynamic-island-for-windows.wh.cpp"
       - ".github/workflows/build-standalone.yml"
   workflow_dispatch:
 
