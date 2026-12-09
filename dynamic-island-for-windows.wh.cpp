@@ -11525,12 +11525,14 @@ std::string BuildRequestBody(const std::string& uri, uint32_t sampleCount) {
     const unsigned long long ms = (u.QuadPart - 116444736000000000ULL) / 10000ULL;
     const std::string stamp = std::to_string(ms);
 
+    // Do not attach fabricated coordinates or a fabricated local timezone.
+    // The API accepts an empty geolocation object; UTC avoids implying a
+    // physical location that the application has not asked the user to share.
     std::string body =
-        "{\"geolocation\":{\"altitude\":300.0,\"latitude\":45.0,\"longitude\":2.0},"
-        "\"signature\":{\"samplems\":";
+        "{\"timezone\":\"Etc/UTC\",\"signature\":{\"samplems\":";
     body += std::to_string(static_cast<unsigned long long>(sampleCount) * 1000ull / kRate);
-    body += ",\"timestamp\":" + stamp + ",\"uri\":\"" + uri + "\"},\"timestamp\":" + stamp +
-            ",\"timezone\":\"Europe/Paris\"}";
+    body += ",\"timestamp\":" + stamp + ",\"uri\":\"" + uri +
+            "\"},\"timestamp\":" + stamp + ",\"context\":{},\"geolocation\":{}}";
     return body;
 }
 
