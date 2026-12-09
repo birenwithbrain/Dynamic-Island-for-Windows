@@ -7,7 +7,6 @@ These checks are source-contract tests. They are not a C++ build, runtime test,
 malware scan, or substitute for Windows Sandbox validation.
 """
 from pathlib import Path
-import re
 import unittest
 
 
@@ -46,9 +45,10 @@ class SourceContractTests(unittest.TestCase):
     def test_shazam_payload_does_not_claim_a_fake_location(self):
         self.assertIn('\\"timezone\\":\\"Etc/UTC\\"', self.source)
         self.assertIn('\\"geolocation\\":{}', self.source)
-        self.assertNotIn('"latitude":45.0', self.source)
-        self.assertNotIn('"longitude":2.0', self.source)
+        self.assertNotIn('\\"latitude\\":45.0', self.source)
+        self.assertNotIn('\\"longitude\\":2.0', self.source)
         self.assertNotIn('Europe/Paris', self.source)
+        self.assertNotIn('ProgressPercent', self.source)
 
     def test_excluded_settings_are_forced_off(self):
         required = (
