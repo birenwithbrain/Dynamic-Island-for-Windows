@@ -25,7 +25,7 @@ Network requests use an HTTPS-only host allowlist, finite WinHTTP timeouts, redi
 
 ## Development status
 
-This branch is under active hardening. The source changes are static-reviewed but have not yet been built or validated in a Windows VM. Notification permission acquisition is a known release blocker: Microsoft requires `RequestAccessAsync()` to run on the UI thread, while the current worker-thread implementation has not yet been refactored. Some excluded feature code remains dormant in the original large source file and is still scheduled for cleanup.
+This branch is under active hardening. The source changes are static-reviewed but have not yet been built or validated in a Windows VM. Notification permission acquisition has been moved to the overlay UI thread using an asynchronous message/event handoff. It still needs Windows runtime tests for allow, deny, dismiss, later settings changes, revocation, and shutdown. Some excluded feature code remains dormant in the original large source file and is still scheduled for cleanup.
 
 The source-contract checks can be run with `python -m unittest discover -s tests -v`. The native application architecture is documented in [standalone/README.md](standalone/README.md). No standalone executable or installer is implemented yet.
 
