@@ -1,5 +1,6 @@
 #include "windhawk_compat.h"
 #include "settings_defaults.h"
+#include <shellapi.h>
 
 #include <cstdarg>
 #include <cwchar>
