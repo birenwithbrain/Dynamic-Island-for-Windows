@@ -18,6 +18,7 @@ endif()
 add_executable(DynamicIsland WIN32
     ${CMAKE_CURRENT_SOURCE_DIR}/../dynamic-island-for-windows.wh.cpp
     platform/windhawk_compat.cpp
+    platform/composition_backdrop.cpp
 )
 
 target_include_directories(DynamicIsland PRIVATE
@@ -55,6 +56,8 @@ target_link_libraries(DynamicIsland PRIVATE
     shell32
     runtimeobject
     windowsapp
+    coremessaging
+    uuid
     windowscodecs
     setupapi
     winhttp
