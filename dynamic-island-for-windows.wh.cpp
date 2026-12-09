@@ -10714,8 +10714,8 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
 #endif
 }
 
-// Gemini is the sole Quick Lookup provider. Search grounding is enabled for
-// current information; a missing key or network/API failure is not cached.
+// Gemini is the sole Quick Lookup provider for standalone builds.
+// Use plain generateContent without Search grounding; failures are not cached.
 Outcome LookupText(const std::wstring& query, Result* out) {
 #if defined(DYNAMIC_ISLAND_STANDALONE)
     return LookupGemini(query, out);
