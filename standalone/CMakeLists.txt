@@ -29,8 +29,6 @@ target_compile_definitions(DynamicIsland PRIVATE
     DYNAMIC_ISLAND_STANDALONE=1
     UNICODE
     _UNICODE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
     _WIN32_WINNT=0x0A00
     WINVER=0x0A00
 )
