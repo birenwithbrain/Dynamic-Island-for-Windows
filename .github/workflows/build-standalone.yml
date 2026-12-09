@@ -26,6 +26,14 @@ jobs:
       - name: Compile standalone executable
         run: cmake --build build/standalone --config Release --parallel
 
+      - name: Smoke-test native overlay startup and shutdown
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath "build/standalone/Release/DynamicIsland.exe" -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            throw "Dynamic Island smoke test failed with exit code $($process.ExitCode)"
+          }
+
       - name: Upload preview executable
         uses: actions/upload-artifact@v4
         with:
