@@ -353,23 +353,6 @@ We love community contributions! To ensure high-quality updates, please follow t
     $name: Secondary text color
     $description: 'Accessible hex color for artist names and muted labels. Changing it from the default overrides the selected Theme preset; restore the default to go back to the preset.'
   $name: Colors & Theming
-- Indicators:
-  - PrivacyDots: true
-    $name: Show privacy indicators (Mic & Camera)
-    $description: Master toggle to display the iOS-style privacy dots when microphone or camera is in use.
-  - PrivacyDotsMic: true
-    $name: Show microphone indicator (Orange dot)
-    $description: Show the orange dot when microphone is in use. Turn off if background apps (like Discord/OBS) keep it permanently active.
-  - PrivacyDotsMicHex: "#FF9500"
-    $name: Microphone dot color
-    $description: Custom hex color for microphone privacy indicator.
-  - PrivacyDotsCam: true
-    $name: Show camera indicator (Green dot)
-    $description: Show the green dot when webcam is in use.
-  - PrivacyDotsCamHex: "#34C759"
-    $name: Camera dot color
-    $description: Custom hex color for camera privacy indicator.
-  $name: Privacy Indicators
 - Modules:
   - Media: true
     $name: Media module
@@ -380,15 +363,6 @@ We love community contributions! To ensure high-quality updates, please follow t
   - MediaPillClock: false
     $name: Show clock in the collapsed media pill
     $description: While media is playing, the collapsed pill also shows the current time on the left, separated from the album cover by a thin divider. Hovering still opens the normal player. Uses the same 12h/24h and seconds options as the clock below. Off by default.
-  - Volume: true
-    $name: Volume slider flyout
-    $description: Shows a volume slider banner on the island when adjusting system volume. Disable if you prefer the default Windows volume flyout.
-  - Brightness: true
-    $name: Brightness slider flyout
-    $description: Shows a brightness slider banner on the island when you change the screen brightness. Works with a laptop's built-in display. Disable if you prefer the default Windows brightness flyout.
-  - CapsLock: true
-    $name: Caps Lock module
-    $description: Shows an indicator when Caps Lock or Num Lock state changes.
   - Battery: true
     $name: Battery module
     $description: Shows an alert when your laptop battery is running low.
@@ -398,18 +372,6 @@ We love community contributions! To ensure high-quality updates, please follow t
   - BluetoothShowBattery: true
     $name: Show Bluetooth battery level
     $description: Reads battery level over BLE GATT when the device supports it. Not all classic Bluetooth devices report battery this way — when unavailable, only a Connected/Disconnected label is shown.
-  - Progress: true
-    $name: Progress module
-    $description: Shows a progress ring around the island for downloads or file copies.
-  - TimerModule: true
-    $name: Focus Timer module
-    $description: Enables a Pomodoro-style focus/break timer, startable from the island's right-click menu.
-  - Clipboard: true
-    $name: Clipboard module
-    $description: Shows a quick preview of the text or images you just copied.
-  - StatusCountdownProgress: false
-    $name: Status countdown progress bar
-    $description: Shows a subtle countdown progress bar at the bottom of temporary status alert cards (such as Clipboard, Notifications, and Device alerts). Disabled by default.
   - DoNotDisturbIndicator: true
     $name: Do Not Disturb status alert
     $description: Shows a status alert card when Do Not Disturb is toggled in the Windows notification panel.
@@ -419,12 +381,6 @@ We love community contributions! To ensure high-quality updates, please follow t
   - HardwareMonitorModule: true
     $name: Include Hardware Monitor in scroll loop
     $description: Add CPU, GPU, RAM, FPS and Network stats card to mouse-wheel scroll loop.
-  - GameOverlay: false
-    $name: Enable game overlay mode
-    $description: Replaces the clock with live stats like FPS, CPU, and RAM usage.
-  - ShowMetricText: false
-    $name: Show labels in metric chips
-    $description: Adds text labels (like "CPU") inside the game overlay bars.
   - Weather: false
     $name: Weather module
     $description: Opt in to weather. Requires a city entered below; no IP-based location lookup is used.
@@ -512,43 +468,9 @@ We love community contributions! To ensure high-quality updates, please follow t
   - QuickLookup: false
     $name: Quick Lookup (hotkey)
     $description: "Press the Quick Lookup hotkey (Shortcuts tab) to open a search box on the island. Type a word or short phrase and press Enter, or pick your clipboard text or a recent lookup. Nothing is sent anywhere until you submit a search; searches go to en.wiktionary.org and en.wikipedia.org (and api.dictionaryapi.dev as a backup dictionary). Recent lookups are kept in memory only and cleared when the mod restarts."
-  - FileTrayModule: false
-    $name: File Tray (drag & drop shelf)
-    $description: Adds a File Tray card to the scroll loop. Drag files onto the island to park them there, then click to open one, or use the right-click menu to clear the shelf. Files are only referenced, never copied or moved.
-  - FileTrayMaxItems: 10
-    $name: File Tray capacity
-    $description: 1 to 25. How many files the shelf keeps before the oldest one drops off.
-  - FileTrayNavigation: pager
-    $name: File Tray navigation
-    $description: "How to reach files that do not fit on the shelf. Page buttons adds a small < 1/4 > pager to the header. Mouse wheel scrolling lets the wheel scroll the list and shows a thin scrollbar. With wheel scrolling off, the wheel over the shelf switches tabs as usual."
-    $options:
-      - pager: Page buttons only (default)
-      - scroll: Mouse wheel scrolling only
-      - both: Page buttons and mouse wheel scrolling
-  - FileTrayPersist: true
-    $name: File Tray remembers items (disk)
-    $description: Keeps the tray's contents across restarts, in the mod's storage folder. Only file paths and pasted text snippets are stored, never copies of your files. Turn off to stop all disk reads and writes and delete the saved list.
   - MediaExpandBlocklist: ""
     $name: Ignore media from these apps
     $description: 'Comma-separated app or site names that should not put the island into media mode (and never auto-expand on track change). Matched loosely against the media source, AUMID and title — .exe suffixes are optional. Examples: firefox, chrome.exe, youtube, tiktok.'
-  - GameOverlayShowFps: true
-    $name: Game overlay - show FPS
-    $description: Include the frame rate in the game overlay strip.
-  - GameOverlayShowCpu: true
-    $name: Game overlay - show CPU
-    $description: Include CPU utilization in the game overlay strip.
-  - GameOverlayShowGpu: true
-    $name: Game overlay - show GPU
-    $description: Include GPU utilization in the game overlay strip.
-  - GameOverlayShowRam: true
-    $name: Game overlay - show RAM
-    $description: Include memory usage in the game overlay strip.
-  - GameOverlayShowDisk: true
-    $name: Game overlay - show disk
-    $description: Include disk usage in the game overlay strip.
-  - GameOverlayCompact: false
-    $name: Game overlay - compact size
-    $description: Shrink the game overlay to a narrow strip that fits neatly inside the taskbar area.
   - SongRecognition: false
     $name: Song recognition (Shazam)
     $description: Off by default. Enable to use the shortcut (Shortcuts tab). A locally generated audio fingerprint is sent to Shazam only after you trigger recognition.
@@ -1832,7 +1754,6 @@ std::atomic<bool> g_trayInternalDrag{false};  // a drag that started from the tr
 std::atomic<int> g_tabEdgeBump{0};            // +1 / -1: wheel or swipe pushed past the last / first tab
 std::atomic<double> g_tabLastPaintAt{0.0};    // last time the tab view painted a moving frame
 std::atomic<bool> g_tabAnimating{false};      // a tab transition is in motion (render loop paces frames for it)
-bool g_oleInitialized = false;
 std::atomic<bool> g_scrubbing = false;           // true while press-dragging the media timeline scrubber
 std::atomic<float> g_scrubDragFraction = 0.0f;   // live 0..1 drag position while g_scrubbing is true
 std::atomic<double> g_lastLiveSeekTime = 0.0;    // throttle gate for live seeks while dragging
@@ -2026,7 +1947,7 @@ std::wstring FormatWithName(const wchar_t* format, const std::wstring& name) {
 // arithmetic used to be copy-pasted in seven places, which is exactly how they
 // drifted out of sync.
 int ActiveTabCount(const Settings& settings) {
-    int count = 2;  // primary (media or clock) + calendar
+    int count = 1;  // primary (media or clock); calendar dashboard removed
     if (settings.weather) ++count;
     if (settings.hardwareMonitorModule) ++count;
     if (settings.fileTrayModule) ++count;
@@ -2057,14 +1978,14 @@ int HardwareMonitorTabIndex(const Settings& settings) {
     if (!settings.hardwareMonitorModule) {
         return -1;
     }
-    return 2 + (settings.weather ? 1 : 0) + MediaTabIndex(settings);
+    return 1 + (settings.weather ? 1 : 0) + MediaTabIndex(settings);
 }
 
 int FileTrayTabIndex(const Settings& settings) {
     if (!settings.fileTrayModule) {
         return -1;
     }
-    return 2 + (settings.weather ? 1 : 0) + (settings.hardwareMonitorModule ? 1 : 0) +
+    return 1 + (settings.weather ? 1 : 0) + (settings.hardwareMonitorModule ? 1 : 0) +
            MediaTabIndex(settings);
 }
 
@@ -3152,24 +3073,24 @@ void LoadSettings() {
 
     next.media = Wh_GetIntSetting(L"Modules.Media") != 0;
     next.mediaAutoExpand = Wh_GetIntSetting(L"Modules.MediaAutoExpand") != 0;
-    next.volume = Wh_GetIntSetting(L"Modules.Volume") != 0;
+    next.volume = false;
     if (!next.volume) {
         std::lock_guard lock(g_stateMutex);
         g_state.volume.active = false;
     }
-    next.brightness = Wh_GetIntSetting(L"Modules.Brightness") != 0;
+    next.brightness = false;
     if (!next.brightness) {
         std::lock_guard lock(g_stateMutex);
         g_state.brightness.active = false;
         g_brightnessInitialized = false;
     }
-    next.clipboard = Wh_GetIntSetting(L"Modules.Clipboard") != 0;
-    next.statusCountdownProgress = Wh_GetIntSetting(L"Modules.StatusCountdownProgress") != 0;
+    next.clipboard = false;
+    next.statusCountdownProgress = false;
 
     next.battery = Wh_GetIntSetting(L"Modules.Battery") != 0;
-    next.progress = Wh_GetIntSetting(L"Modules.Progress") != 0;
-    next.capsLock = Wh_GetIntSetting(L"Modules.CapsLock") != 0;
-    next.timerEnabled = Wh_GetIntSetting(L"Modules.TimerModule") != 0;
+    next.progress = false;
+    next.capsLock = false;
+    next.timerEnabled = false;
 
     next.hideShowHotkeyEnabled = Wh_GetIntSetting(L"Shortcuts.HideShowHotkeyEnabled") != 0;
 
@@ -3296,24 +3217,15 @@ void LoadSettings() {
     }
 
     // ── File tray (#33) ──────────────────────────────────────────────────────
-    next.fileTrayModule = Wh_GetIntSetting(L"Modules.FileTrayModule") != 0;
-    next.fileTrayMaxItems = ClampInt(Wh_GetIntSetting(L"Modules.FileTrayMaxItems"), 1, 25);
-    next.fileTrayPersist = Wh_GetIntSetting(L"Modules.FileTrayPersist") != 0;
+    next.fileTrayModule = false;
+    next.fileTrayMaxItems = 1;
+    next.fileTrayPersist = false;
     {
         // "pager" (default, also used for an unknown value), "scroll" or "both".
-        const std::wstring nav = GetStringSettingCopy(L"Modules.FileTrayNavigation");
-        if (EqualsNoCase(nav, L"scroll")) {
-            next.fileTrayPager = false;
-            next.fileTrayScroll = true;
-        } else if (EqualsNoCase(nav, L"both")) {
-            next.fileTrayPager = true;
-            next.fileTrayScroll = true;
-        } else {
-            next.fileTrayPager = true;
-            next.fileTrayScroll = false;
-        }
-        g_fileTrayPagerOn.store(next.fileTrayPager, std::memory_order_relaxed);
-        g_fileTrayWheelOn.store(next.fileTrayScroll, std::memory_order_relaxed);
+        next.fileTrayPager = false;
+        next.fileTrayScroll = false;
+        g_fileTrayPagerOn.store(false, std::memory_order_relaxed);
+        g_fileTrayWheelOn.store(false, std::memory_order_relaxed);
     }
 
     // ── Media source exclusions (#62 / #114) ─────────────────────────────────
@@ -3358,22 +3270,22 @@ void LoadSettings() {
     }
 
     // ── Game overlay options (#25) ───────────────────────────────────────────
-    next.gameOverlayShowFps = Wh_GetIntSetting(L"Modules.GameOverlayShowFps") != 0;
-    next.gameOverlayShowCpu = Wh_GetIntSetting(L"Modules.GameOverlayShowCpu") != 0;
-    next.gameOverlayShowGpu = Wh_GetIntSetting(L"Modules.GameOverlayShowGpu") != 0;
-    next.gameOverlayShowRam = Wh_GetIntSetting(L"Modules.GameOverlayShowRam") != 0;
-    next.gameOverlayShowDisk = Wh_GetIntSetting(L"Modules.GameOverlayShowDisk") != 0;
-    next.gameOverlayCompact = Wh_GetIntSetting(L"Modules.GameOverlayCompact") != 0;
+    next.gameOverlayShowFps = false;
+    next.gameOverlayShowCpu = false;
+    next.gameOverlayShowGpu = false;
+    next.gameOverlayShowRam = false;
+    next.gameOverlayShowDisk = false;
+    next.gameOverlayCompact = false;
     next.tintOpacity = Clamp(Wh_GetIntSetting(L"Themes.TintIntensity") / 100.0f, 0.0f, 1.0f);
     const int settingOpacity = Wh_GetIntSetting(L"Themes.PillOpacity");
     const int localOpacity = Wh_GetIntValue(L"PillOpacityOverride", -1);
     g_pillOpacityOverride.store(localOpacity);
-    g_gameOverlayPinned.store(Wh_GetIntValue(L"GameOverlayPinned", 0) != 0);
+    g_gameOverlayPinned.store(false);
     g_pinnedExpanded.store(Wh_GetIntValue(L"PinnedExpanded", 0) != 0);
     next.pillOpacity = Clamp((localOpacity >= 0 ? localOpacity : settingOpacity) / 100.0f,
                              0.35f, 1.0f);
-    next.gameOverlay = Wh_GetIntSetting(L"Modules.GameOverlay") != 0;
-    next.showMetricText = Wh_GetIntSetting(L"Modules.ShowMetricText") != 0;
+    next.gameOverlay = false;
+    next.showMetricText = false;
     next.weather = Wh_GetIntSetting(L"Modules.Weather") != 0;
     next.weatherCity = GetStringSettingWithFallback(L"Modules.WeatherCity", L"Weather.WeatherCity", L"CalendarWeather.WeatherCity");
     next.weatherFahrenheit = Wh_GetIntSetting(L"Modules.WeatherFahrenheit") != 0;
@@ -3635,16 +3547,12 @@ void LoadSettings() {
     }
 
     // Privacy Indicators: unified reading with complete fallback to legacy keys
-    next.privacyDots = Wh_GetIntSetting(L"Indicators.PrivacyDots") != 0;
-    next.privacyDotsMic = Wh_GetIntSetting(L"Indicators.PrivacyDotsMic") != 0;
-    next.privacyDotsCam = Wh_GetIntSetting(L"Indicators.PrivacyDotsCam") != 0;
-    next.privacyDotsPulse = true;  // no such setting; pulsing is always on
+    next.privacyDots = false;
+    next.privacyDotsMic = false;
+    next.privacyDotsCam = false;
+    next.privacyDotsPulse = false;
 
-    std::wstring micHexStr = GetStringSettingWithFallback(L"Indicators.PrivacyDotsMicHex", L"Indicators.MicDotHex", L"Modules.PrivacyDotsMicHex");
-    next.privacyDotsMicHex = ColorFromHex(micHexStr, D2D1::ColorF(1.0f, 0.584f, 0.0f, 1.0f));
-
-    std::wstring camHexStr = GetStringSettingWithFallback(L"Indicators.PrivacyDotsCamHex", L"Indicators.CamDotHex", L"Modules.PrivacyDotsCamHex");
-    next.privacyDotsCamHex = ColorFromHex(camHexStr, D2D1::ColorF(0.204f, 0.780f, 0.349f, 1.0f));
+    // Privacy indicator color settings were removed with the indicator feature.
 
     // Compatibility aliases: always keep in sync
     next.privacyDotsEnabled = next.privacyDots;
@@ -10866,16 +10774,10 @@ void StartQuickLookup(HWND hwnd) {
         return;
     }
 
-    // Clipboard text is only offered as a suggestion row; nothing is sent anywhere yet.
-    std::wstring clip = QuickLookup::NormalizeQuery(ReadClipboardText(hwnd));
-    if (clip.size() > QuickLookup::kMaxQueryChars) {
-        clip.clear();
-    }
-
+    // Quick Lookup starts empty. Clipboard content is never previewed or read automatically.
     const double now = NowSeconds();
     g_lookupUi = LookupUiState{};
     g_lookupUi.open = true;
-    g_lookupUi.clipboardQuery = clip;
     g_lookupUi.caretResetAt = now;
 
     LookupSnapshot snap;
@@ -12442,29 +12344,11 @@ void ShowMediaSourcePopup(HWND hwnd, POINT screenPoint) {
 }
 
 void ShowContextMenu(HWND hwnd, POINT screenPoint) {
-    bool timerActive = false;
-    bool timerRunning = false;
-    {
-        std::lock_guard lock(g_stateMutex);
-        timerActive = g_state.timer.active;
-        timerRunning = g_state.timer.running;
-    }
-
     HMENU menu = CreatePopupMenu();
     AppendMenuW(menu, MF_STRING, 40, g_manuallyHidden.load() ? L"Show Island" : L"Hide Island");
     AppendMenuW(menu, MF_STRING, 1, L"Dismiss");
     AppendMenuW(menu, MF_STRING | (g_settings.songRecognition ? 0 : (MF_GRAYED | MF_DISABLED)), 44,
                 L"Identify song");
-
-    HMENU timerMenu = CreatePopupMenu();
-    AppendMenuW(timerMenu, MF_STRING, 30, L"Start 25 min Focus");
-    AppendMenuW(timerMenu, MF_STRING, 31, L"Start 50 min Focus");
-    AppendMenuW(timerMenu, MF_STRING, 32, L"Start 5 min Break");
-    if (timerActive) {
-        AppendMenuW(timerMenu, MF_STRING, 33, timerRunning ? L"Pause Timer" : L"Resume Timer");
-        AppendMenuW(timerMenu, MF_STRING, 34, L"Stop Timer");
-    }
-    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(timerMenu), L"Focus Timer");
 
     std::vector<MediaSourceMenuItem> mediaSourceItems;
     {
@@ -12488,7 +12372,6 @@ void ShowContextMenu(HWND hwnd, POINT screenPoint) {
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(trayMenu), Loc(L"File Tray"));
     }
     AppendMenuW(menu, MF_STRING, 2, L"Pin expanded");
-    AppendMenuW(menu, MF_STRING, 3, g_gameOverlayPinned.load() ? L"Hide game overlay" : L"Show game overlay");
     {
         // g_settings already reflects any right-click override, so it is the
         // source of truth for which style is active.
@@ -12629,12 +12512,6 @@ void ShowContextMenu(HWND hwnd, POINT screenPoint) {
             Wh_SetIntValue(L"PinnedExpanded", nextVal ? 1 : 0);
             break;
         }
-        case 3: {
-            const bool nextVal = !g_gameOverlayPinned.load();
-            g_gameOverlayPinned.store(nextVal);
-            Wh_SetIntValue(L"GameOverlayPinned", nextVal ? 1 : 0);
-            break;
-        }
         case 4:
             g_pillOpacityOverride.store(100);
             Wh_SetIntValue(L"PillOpacityOverride", 100);
@@ -12757,21 +12634,6 @@ void ShowContextMenu(HWND hwnd, POINT screenPoint) {
             TriggerNudge();
             break;
         }
-        case 30:
-            StartFocusTimer(25, false);
-            break;
-        case 31:
-            StartFocusTimer(50, false);
-            break;
-        case 32:
-            StartFocusTimer(5, true);
-            break;
-        case 33:
-            ToggleTimerPause();
-            break;
-        case 34:
-            StopFocusTimer();
-            break;
         case 40: {
             // Only reachable while visible (a hidden window can't be
             // right-clicked), so in practice this toggles hidden -> the
@@ -12806,21 +12668,6 @@ void ShowContextMenu(HWND hwnd, POINT screenPoint) {
         case 44:
             StartSongRecognition(hwnd);
             break;
-        case 42:
-            PasteIntoFileTray(hwnd);
-            break;
-        case 41: {
-            // Clear the File Tray. Only the island's references are dropped --
-            // nothing on disk is touched.
-            {
-                std::lock_guard lock(g_stateMutex);
-                g_state.fileTrayItems.clear();
-            }
-            SaveFileTray();
-            g_hoveredFileTrayRow = -1;
-            g_layoutDirty = true;
-            break;
-        }
     }
 }
 
@@ -16599,7 +16446,6 @@ class Renderer {
             // Expanded Mode. Order must match ActiveTabCount()/FileTrayTabIndex().
             std::vector<int> activeTabs;
             activeTabs.push_back(3); // Time (shown first when the island expands/on hover)
-            activeTabs.push_back(0); // Calendar
             if (settings.weather) activeTabs.push_back(1);
             if (settings.hardwareMonitorModule) activeTabs.push_back(2);
             if (settings.fileTrayModule) activeTabs.push_back(4);
@@ -17171,7 +17017,6 @@ class Renderer {
             const bool lyricsFirst = settings.lyricsPinnedFirst && settings.lyrics;
             if (lyricsFirst) activeTabs.push_back(5);  // Lyrics (pinned first)
             activeTabs.push_back(0); // Media
-            activeTabs.push_back(1); // Calendar
             if (settings.weather) activeTabs.push_back(2);
             if (settings.hardwareMonitorModule) activeTabs.push_back(3);
             if (settings.fileTrayModule) activeTabs.push_back(4);
@@ -23528,105 +23373,12 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     static std::wstring s_trayPressPath;
     switch (msg) {
         case WM_CREATE:
-            AddClipboardFormatListener(hwnd);
             if (g_shellHookMessage == 0) g_shellHookMessage = RegisterWindowMessageW(L"SHELLHOOK");
             if (g_taskbarCreatedMessage == 0) g_taskbarCreatedMessage = RegisterWindowMessageW(L"TaskbarCreated");
             RegisterShellHookWindow(hwnd);
-            // File Tray (#33). An OLE drop target (instead of DragAcceptFiles) so the
-            // island can react while a drag is still hovering. The module being off is
-            // handled inside TrayDropTarget::DragEnter.
-            {
-                g_oleInitialized = SUCCEEDED(OleInitialize(nullptr));
-                ComPtr<IDropTarget> dropTarget;
-                dropTarget.Attach(new TrayDropTarget());
-                const HRESULT dropHr = RegisterDragDrop(hwnd, dropTarget.Get());
-                if (FAILED(dropHr)) {
-                    Wh_Log(L"RegisterDragDrop failed (0x%08X).", static_cast<unsigned>(dropHr));
-                }
-            }
             return 0;
-
-        case WM_DROPFILES: {
-            HDROP drop = reinterpret_cast<HDROP>(wParam);
-            if (!g_settings.fileTrayModule) {
-                DragFinish(drop);
-                return 0;
-            }
-
-            const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
-            std::vector<FileTrayItem> added;
-            added.reserve(count);
-
-            for (UINT i = 0; i < count; ++i) {
-                wchar_t path[MAX_PATH] = {};
-                if (DragQueryFileW(drop, i, path, ARRAYSIZE(path)) == 0) {
-                    continue;
-                }
-
-                FileTrayItem item;
-                item.path = path;
-
-                // BaseNameFromPath instead of PathFindFileNameW so we do not
-                // pull in shlwapi just for this.
-                item.name = BaseNameFromPath(path);
-                if (item.name.empty()) {
-                    item.name = path;
-                }
-
-                WIN32_FILE_ATTRIBUTE_DATA attr = {};
-                if (GetFileAttributesExW(path, GetFileExInfoStandard, &attr)) {
-                    item.isDirectory = (attr.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-                    item.sizeBytes = (static_cast<uint64_t>(attr.nFileSizeHigh) << 32) | attr.nFileSizeLow;
-                }
-
-                // Grab the real Explorer icon so the shelf looks native.
-                SHFILEINFOW info = {};
-                if (SHGetFileInfoW(path, 0, &info, sizeof(info), SHGFI_ICON | SHGFI_SMALLICON) && info.hIcon) {
-                    item.icon = IconToPixelsRef(info.hIcon, 32);
-                    DestroyIcon(info.hIcon);
-                }
-
-                added.push_back(std::move(item));
-            }
-            DragFinish(drop);
-
-            if (!added.empty()) {
-                std::lock_guard lock(g_stateMutex);
-                for (auto& item : added) {
-                    // Re-dropping a file promotes the existing entry instead of
-                    // creating a duplicate.
-                    auto existing = std::find_if(g_state.fileTrayItems.begin(), g_state.fileTrayItems.end(),
-                                                 [&](const FileTrayItem& other) {
-                                                     return _wcsicmp(other.path.c_str(), item.path.c_str()) == 0;
-                                                 });
-                    if (existing != g_state.fileTrayItems.end()) {
-                        g_state.fileTrayItems.erase(existing);
-                    }
-                    g_state.fileTrayItems.push_back(std::move(item));
-                }
-
-                const size_t cap = static_cast<size_t>(std::max(1, g_settings.fileTrayMaxItems));
-                while (g_state.fileTrayItems.size() > cap) {
-                    g_state.fileTrayItems.erase(g_state.fileTrayItems.begin());
-                }
-            }
-
-            // Jump to the shelf so the drop is visibly acknowledged.
-            const int trayTab = FileTrayTabIndex(g_settings);
-            if (trayTab >= 0) {
-                g_idleTab = trayTab;
-            }
-            g_layoutDirty = true;
-            return 0;
-        }
 
         case WM_DESTROY:
-            RevokeDragDrop(hwnd);
-            if (g_oleInitialized) {
-                OleUninitialize();
-                g_oleInitialized = false;
-            }
-            RemoveClipboardFormatListener(hwnd);
             DeregisterShellHookWindow(hwnd);
             return 0;
 
@@ -23662,40 +23414,6 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             return 0;
         }
 
-        case WM_DEVICECHANGE: {
-            // DBT_DEVICEARRIVAL = 0x8000, DBT_DEVICEREMOVECOMPLETE = 0x8004
-            if (wParam == 0x8000 || wParam == 0x8004) {
-                bool arrived = (wParam == 0x8000);
-                std::wstring devName;
-                bool isBt = false;
-
-                if (lParam) {
-                    auto* hdr = reinterpret_cast<DEV_BROADCAST_HDR*>(lParam);
-                    if (hdr->dbch_devicetype == DBT_DEVTYP_VOLUME) {
-                        devName = L"USB Drive";
-                    } else if (hdr->dbch_devicetype == DBT_DEVTYP_PORT) {
-                        devName = L"COM Device";
-                    } else {
-                        // Generic/Bluetooth OEM
-                        isBt = true;
-                        devName = L"Bluetooth Device";
-                    }
-                }
-
-                {
-                    std::lock_guard lock(g_stateMutex);
-                    g_state.device.active = true;
-                    g_state.device.eventType = arrived ? DeviceEventType::Connected
-                                                       : DeviceEventType::Disconnected;
-                    g_state.device.deviceName = devName;
-                    g_state.device.isBluetoothLike = isBt;
-                    g_state.device.expiresAt = NowSeconds() + 3.0;
-                }
-                TriggerNudge();
-            }
-            return 0;
-        }
-
         case WM_POWERBROADCAST: {
             if (wParam == PBT_APMRESUMESUSPEND || wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMECRITICAL) {
                 if (g_settingsChangedEvent) {
@@ -23709,14 +23427,6 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             }
             return TRUE;
         }
-
-        case WM_CLIPBOARDUPDATE:
-            if (g_settings.clipboard) {
-                CaptureClipboard(hwnd);
-            }
-            return 0;
-
-
 
         case WM_NCHITTEST: {
             POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
@@ -24539,10 +24249,6 @@ DWORD WINAPI RenderThreadProc(void*) {
         }
         return 0;
     }
-
-    // Restore the File Tray from disk. Done here because the shell icons need the
-    // COM apartment this thread already initialised.
-    LoadFileTray();
 
     // A 1ms timer resolution costs power, so it is requested only while the island
     // is actually animating. It used to be requested once here and released at
