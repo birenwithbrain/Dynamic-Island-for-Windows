@@ -4001,6 +4001,7 @@ void Sync(HWND island, POINT origin, const D2D1_RECT_F* rects, const float* radi
     }
 
     HWND prev = island;
+    bool allPlaced = true;
     for (int i = 0; i < count; ++i) {
         Slot& s = g_slots[i];
         if (!geom[i].valid) {
@@ -4010,37 +4011,26 @@ void Sync(HWND island, POINT origin, const D2D1_RECT_F* rects, const float* radi
         if (!s.hwnd) {
             s.hwnd = CreateBackdropWindow(island);
             s.topMost = wantTopMost;
-            if (!s.hwnd) continue;
+            if (!s.hwnd) {
+                allPlaced = false;
+                continue;
+            }
         }
         ApplyAccent(s, state, color);
         if (!PlaceSlot(s, prev, geom[i].x, geom[i].y, geom[i].w, geom[i].h, geom[i].radius,
                        geom[i].lift, wantTopMost)) {
-            // Do not mark a partially applied backdrop frame as synchronized.
-            // The next render pass will retry the failed HWND update.
-            g_lastSync = {};
-            prev = s.hwnd;
-            for (int j = i + 1; j < count; ++j) {
-                Slot& next = g_slots[j];
-                if (!geom[j].valid) {
-                    HideSlot(next);
-                    continue;
-                }
-                if (!next.hwnd) {
-                    next.hwnd = CreateBackdropWindow(island);
-                    next.topMost = wantTopMost;
-                    if (!next.hwnd) continue;
-                }
-                ApplyAccent(next, state, color);
-                PlaceSlot(next, prev, geom[j].x, geom[j].y, geom[j].w, geom[j].h,
-                          geom[j].radius, geom[j].lift, wantTopMost);
-                prev = next.hwnd;
-            }
-            for (int j = count; j < kMaxPills; ++j) HideSlot(g_slots[j]);
-            return;
+            allPlaced = false;
         }
         prev = s.hwnd;
     }
     for (int i = count; i < kMaxPills; ++i) HideSlot(g_slots[i]);
+
+    if (!allPlaced) {
+        // Do not mark a partially applied backdrop frame as synchronized.
+        // The next render pass will retry the failed HWND update.
+        g_lastSync = {};
+        return;
+    }
 
     g_lastSync.island = island;
     g_lastSync.origin = origin;
