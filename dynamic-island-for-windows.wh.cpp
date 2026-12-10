@@ -7008,7 +7008,8 @@ bool IsAllowedHttpGetHost(const wchar_t* host) {
 // HTTPS JSON POST destinations used by independent app features.
 bool IsAllowedJsonPostHost(const wchar_t* host) {
     return host && (_wcsicmp(host, L"amp.shazam.com") == 0 ||
-                    _wcsicmp(host, L"generativelanguage.googleapis.com") == 0);
+                    _wcsicmp(host, L"generativelanguage.googleapis.com") == 0 ||
+                    _wcsicmp(host, L"api.groq.com") == 0);
 }
 
 bool DisableHttpRedirects(HINTERNET request) {
@@ -7086,30 +7087,32 @@ HttpResult HttpGetEx(const wchar_t* host, const wchar_t* path, bool https, const
 HttpResult HttpPostJsonEx(const wchar_t* host, const std::wstring& path, const std::string& body,
                           const wchar_t* userAgent, const wchar_t* headers) {
     HttpResult result;
-    const bool isGemini = host && _wcsicmp(host, L"generativelanguage.googleapis.com") == 0;
-    auto logGeminiTransportFailure = [&](const wchar_t* stage, DWORD error) {
-        if (isGemini) {
-            Wh_Log(L"Quick Lookup Gemini: WinHTTP failed at %s (Windows error=%lu).",
+    const bool isQuickLookupProvider = host &&
+        (_wcsicmp(host, L"generativelanguage.googleapis.com") == 0 ||
+         _wcsicmp(host, L"api.groq.com") == 0);
+    auto logQuickLookupTransportFailure = [&](const wchar_t* stage, DWORD error) {
+        if (isQuickLookupProvider) {
+            Wh_Log(L"Quick Lookup: WinHTTP failed at %s (Windows error=%lu).",
                    stage, error);
         }
     };
 
     if (!IsAllowedJsonPostHost(host) || !IsSafeHttpPath(path.c_str()) ||
         !userAgent || !headers || body.size() > 1024u * 1024u) {
-        logGeminiTransportFailure(L"request validation", ERROR_INVALID_PARAMETER);
+        logQuickLookupTransportFailure(L"request validation", ERROR_INVALID_PARAMETER);
         return result;
     }
 
     HINTERNET hSession = WinHttpOpen(userAgent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!hSession) {
-        logGeminiTransportFailure(L"WinHttpOpen", GetLastError());
+        logQuickLookupTransportFailure(L"WinHttpOpen", GetLastError());
         return result;
     }
 
     if (!WinHttpSetTimeouts(hSession, 8000, 8000, 15000, 20000)) {
         const DWORD error = GetLastError();
-        logGeminiTransportFailure(L"WinHttpSetTimeouts", error);
+        logQuickLookupTransportFailure(L"WinHttpSetTimeouts", error);
         WinHttpCloseHandle(hSession);
         return result;
     }
@@ -7117,7 +7120,7 @@ HttpResult HttpPostJsonEx(const wchar_t* host, const std::wstring& path, const s
     HINTERNET hConnect = WinHttpConnect(hSession, host, INTERNET_DEFAULT_HTTPS_PORT, 0);
     if (!hConnect) {
         const DWORD error = GetLastError();
-        logGeminiTransportFailure(L"WinHttpConnect", error);
+        logQuickLookupTransportFailure(L"WinHttpConnect", error);
         WinHttpCloseHandle(hSession);
         return result;
     }
@@ -7127,7 +7130,7 @@ HttpResult HttpPostJsonEx(const wchar_t* host, const std::wstring& path, const s
                                             WINHTTP_FLAG_SECURE);
     if (!hRequest) {
         const DWORD error = GetLastError();
-        logGeminiTransportFailure(L"WinHttpOpenRequest", error);
+        logQuickLookupTransportFailure(L"WinHttpOpenRequest", error);
         WinHttpCloseHandle(hConnect);
         WinHttpCloseHandle(hSession);
         return result;
@@ -7135,17 +7138,17 @@ HttpResult HttpPostJsonEx(const wchar_t* host, const std::wstring& path, const s
 
     if (!DisableHttpRedirects(hRequest)) {
         const DWORD error = GetLastError();
-        logGeminiTransportFailure(L"disable redirects", error);
+        logQuickLookupTransportFailure(L"disable redirects", error);
     } else {
         const DWORD bodySize = static_cast<DWORD>(body.size());
         if (!WinHttpSendRequest(hRequest, headers, static_cast<DWORD>(-1L),
                                 const_cast<char*>(body.data()), bodySize,
                                 bodySize, 0)) {
             const DWORD error = GetLastError();
-            logGeminiTransportFailure(L"WinHttpSendRequest", error);
+            logQuickLookupTransportFailure(L"WinHttpSendRequest", error);
         } else if (!WinHttpReceiveResponse(hRequest, nullptr)) {
             const DWORD error = GetLastError();
-            logGeminiTransportFailure(L"WinHttpReceiveResponse", error);
+            logQuickLookupTransportFailure(L"WinHttpReceiveResponse", error);
         } else {
             DWORD status = 0;
             DWORD statusSize = sizeof(status);
@@ -7154,10 +7157,10 @@ HttpResult HttpPostJsonEx(const wchar_t* host, const std::wstring& path, const s
                                      WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize,
                                      WINHTTP_NO_HEADER_INDEX)) {
                 const DWORD error = GetLastError();
-                logGeminiTransportFailure(L"WinHttpQueryHeaders", error);
+                logQuickLookupTransportFailure(L"WinHttpQueryHeaders", error);
             } else if (!ReadHttpResponseBody(hRequest, result.body)) {
                 const DWORD error = GetLastError();
-                logGeminiTransportFailure(L"WinHttpReadData", error);
+                logQuickLookupTransportFailure(L"WinHttpReadData", error);
             } else {
                 result.ok = true;
                 result.status = status;
@@ -10504,29 +10507,32 @@ Outcome LookupWiktionary(const std::wstring& word, Result* out) {
     return Outcome::NotFound;
 }
 
-// ---- Gemini Quick Lookup ----------------------------------------------------------
-// Search beside the EXE first, then support the original config subfolder layout.
-// The key is never logged or persisted by the app.
+// ---- Groq Quick Lookup ------------------------------------------------------------
+// Prefer groq_api_key.txt, while accepting the former Gemini filename as a
+// compatibility fallback for existing personal installations.
 #if defined(DYNAMIC_ISLAND_STANDALONE)
-bool ReadGeminiApiKey(std::string* key) {
+bool ReadGroqApiKey(std::string* key) {
     if (!key) return false;
     wchar_t exePath[MAX_PATH]{};
     const DWORD length = GetModuleFileNameW(nullptr, exePath, ARRAYSIZE(exePath));
     if (length == 0 || length >= ARRAYSIZE(exePath)) {
-        Wh_Log(L"Gemini: unable to resolve executable path (error %lu)", GetLastError());
+        Wh_Log(L"Groq: unable to resolve executable path (error %lu)", GetLastError());
         return false;
     }
 
     std::wstring exeDirectory(exePath, length);
     const size_t slash = exeDirectory.find_last_of(L"\\/");
     if (slash == std::wstring::npos) {
-        Wh_Log(L"Gemini: executable path has no directory");
+        Wh_Log(L"Groq: executable path has no directory");
         return false;
     }
     exeDirectory.resize(slash + 1);
 
-    // The beside-EXE file takes priority when both copies exist.
+    // Prefer the new provider-specific filename. Keep the old filename as a
+    // fallback because the existing file may already contain the user's Groq key.
     const std::wstring candidatePaths[] = {
+        exeDirectory + L"groq_api_key.txt",
+        exeDirectory + L"config\\groq_api_key.txt",
         exeDirectory + L"gemini_api_key.txt",
         exeDirectory + L"config\\gemini_api_key.txt"
     };
@@ -10535,12 +10541,12 @@ bool ReadGeminiApiKey(std::string* key) {
         file = CreateFileW(candidate.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file != INVALID_HANDLE_VALUE) {
-            Wh_Log(L"Gemini: API key file opened successfully");
+            Wh_Log(L"Groq: API key file opened successfully");
             break;
         }
     }
     if (file == INVALID_HANDLE_VALUE) {
-        Wh_Log(L"Gemini: API key file not found beside EXE or in config folder (error %lu)",
+        Wh_Log(L"Groq: API key file not found beside EXE or in config folder (error %lu)",
                GetLastError());
         return false;
     }
@@ -10550,7 +10556,7 @@ bool ReadGeminiApiKey(std::string* key) {
     const BOOL ok = ReadFile(file, buffer, 4096, &bytesRead, nullptr);
     CloseHandle(file);
     if (!ok || bytesRead == 0 || bytesRead > 4096) {
-        Wh_Log(L"Gemini: API key file could not be read or was empty");
+        Wh_Log(L"Groq: API key file could not be read or was empty");
         return false;
     }
 
@@ -10579,18 +10585,17 @@ bool ReadGeminiApiKey(std::string* key) {
     }
     if (first) key->erase(0, first);
     if (key->empty()) {
-        Wh_Log(L"Gemini: API key file contains no key");
+        Wh_Log(L"Groq: API key file contains no key");
         return false;
     }
 
     for (size_t i = 0; i < key->size(); ++i) {
         const unsigned char c = static_cast<unsigned char>((*key)[i]);
-        // Current Google API keys may use the "AQ." prefix; keep the
-        // allowlist narrow while accepting the period separator.
+        // Groq API keys use URL-safe alphanumeric characters and underscores.
         if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
               (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.')) {
             // Log only the byte position and value, never the key itself.
-            Wh_Log(L"Gemini: API key file contains invalid byte 0x%02X at position %zu",
+            Wh_Log(L"Groq: API key file contains invalid byte 0x%02X at position %zu",
                    static_cast<unsigned int>(c), i);
             key->clear();
             return false;
@@ -10681,84 +10686,85 @@ bool ExtractFirstArray(const std::string& json, const char* key, std::string* ar
     }
     return false;
 }
-Outcome LookupGemini(const std::wstring& query, Result* out) {
+Outcome LookupGroq(const std::wstring& query, Result* out) {
 #if !defined(DYNAMIC_ISLAND_STANDALONE)
     (void)query; (void)out;
     return Outcome::Failed;
 #else
     std::string apiKey;
-    if (!ReadGeminiApiKey(&apiKey)) {
-        Wh_Log(L"Quick Lookup Gemini: API key file missing, unreadable, or invalid.");
+    if (!ReadGroqApiKey(&apiKey)) {
+        Wh_Log(L"Quick Lookup Groq: API key file missing, unreadable, or invalid.");
         return Outcome::Failed;
     }
 
     const std::string prompt =
-        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":" +
-        JsonQuoteUtf8(query) +
-        "}]}],\"generationConfig\":{\"temperature\":1.0,\"maxOutputTokens\":512}}";
-    const std::wstring path = L"/v1beta/models/gemini-3.8-flash:generateContent";
+        "{\"model\":\"openai/gpt-oss-120b\",\"messages\":["
+        "{\"role\":\"system\",\"content\":\"Answer the user's question accurately and clearly. Be concise but sufficiently informative. If current information cannot be verified, say so rather than inventing details.\"},"
+        "{\"role\":\"user\",\"content\":" + JsonQuoteUtf8(query) +
+        "}],\"max_completion_tokens\":1024,\"reasoning_effort\":\"low\","
+        "\"reasoning_format\":\"hidden\",\"stream\":false}";
+    const std::wstring path = L"/openai/v1/chat/completions";
     const std::wstring headers =
-        L"Content-Type: application/json; charset=utf-8\r\nX-Goog-Api-Key: " +
+        L"Content-Type: application/json; charset=utf-8\r\nAuthorization: Bearer " +
         std::wstring(apiKey.begin(), apiKey.end()) + L"\r\n";
     HttpResult response = HttpPostJsonEx(
-        L"generativelanguage.googleapis.com", path, prompt,
+        L"api.groq.com", path, prompt,
         L"DynamicIslandForWindows/1.0 QuickLookup", headers.c_str());
-    Wh_Log(L"Quick Lookup Gemini: plain request transport=%d HTTP=%u responseBytes=%zu.",
+    Wh_Log(L"Quick Lookup Groq: request transport=%d HTTP=%u responseBytes=%zu.",
            response.ok ? 1 : 0, response.status, response.body.size());
     if (!response.ok || response.status != 200) {
         std::string errorMessageRaw;
         if (ExtractJsonStringField(response.body, "message", &errorMessageRaw) &&
             !errorMessageRaw.empty()) {
             const std::wstring errorMessage = JsonStringUnescape(errorMessageRaw);
-            Wh_Log(L"Quick Lookup Gemini: provider error HTTP=%u: %s",
+            Wh_Log(L"Quick Lookup Groq: provider error HTTP=%u: %s",
                    response.status, errorMessage.c_str());
         } else {
-            Wh_Log(L"Quick Lookup Gemini: HTTP request failed; transport=%d HTTP=%u (no provider message).",
+            Wh_Log(L"Quick Lookup Groq: HTTP request failed; transport=%d HTTP=%u (no provider message).",
                    response.ok ? 1 : 0, response.status);
         }
         return Outcome::Failed;
     }
 
-    std::string candidates;
-    if (!ExtractFirstArray(response.body, "candidates", &candidates)) {
-        Wh_Log(L"Quick Lookup Gemini: HTTP 200 but candidates array was not found (responseBytes=%zu).",
+    std::string choices;
+    if (!ExtractFirstArray(response.body, "choices", &choices)) {
+        Wh_Log(L"Quick Lookup Groq: HTTP 200 but choices array was not found (responseBytes=%zu).",
                response.body.size());
         return Outcome::NotFound;
     }
-    const std::vector<std::string> items = SplitJsonObjectArray(candidates);
+    const std::vector<std::string> items = SplitJsonObjectArray(choices);
     if (items.empty()) {
-        Wh_Log(L"Quick Lookup Gemini: candidates array was empty or could not be parsed.");
+        Wh_Log(L"Quick Lookup Groq: choices array was empty or could not be parsed.");
         return Outcome::NotFound;
     }
 
     std::string content;
-    if (!ExtractJsonStringField(items.front(), "text", &content) || content.empty()) {
-        Wh_Log(L"Quick Lookup Gemini: candidate received but answer text was not extracted.");
+    if (!ExtractJsonStringField(items.front(), "content", &content) || content.empty()) {
+        Wh_Log(L"Quick Lookup Groq: choice received but answer content was not extracted.");
         return Outcome::NotFound;
     }
     const std::wstring answer = CollapseWhitespace(JsonStringUnescape(content));
     if (answer.empty()) {
-        Wh_Log(L"Quick Lookup Gemini: extracted answer was empty after decoding.");
+        Wh_Log(L"Quick Lookup Groq: extracted answer was empty after decoding.");
         return Outcome::NotFound;
     }
-    Wh_Log(L"Quick Lookup Gemini: answer parsed successfully (characters=%zu).", answer.size());
+    Wh_Log(L"Quick Lookup Groq: answer parsed successfully (characters=%zu).", answer.size());
 
     Result result;
     result.title = query;
-    result.subtitle = L"Gemini 3.8 Flash · no live search";
+    result.subtitle = L"Groq · GPT-OSS 120B";
     result.body = ClipToChars(answer, kMaxBodyChars);
-    result.source = L"Gemini";
+    result.source = L"Groq";
 
     *out = std::move(result);
     return Outcome::Found;
 #endif
 }
 
-// Gemini is the sole Quick Lookup provider. Requests use plain generation
-// without Google Search grounding; API/network failures are not cached.
+// Groq is the sole standalone Quick Lookup provider. API/network failures are not cached.
 Outcome LookupText(const std::wstring& query, Result* out) {
 #if defined(DYNAMIC_ISLAND_STANDALONE)
-    return LookupGemini(query, out);
+    return LookupGroq(query, out);
 #else
     // Keep the original Windhawk-hosted build functional; the local text-file
     // API-key convention is specific to the standalone executable.
