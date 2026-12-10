@@ -11,5 +11,8 @@ desktop-live-overlay.wh.cpp
 # Local Windhawk compile-check output
 build/windhawk-check/
 
-# Personal Gemini API key (never commit credentials)
+# Personal AI provider API keys (never commit credentials)
+**/groq_api_key.txt
+**/config/groq_api_key.txt
+**/gemini_api_key.txt
 **/config/gemini_api_key.txt
