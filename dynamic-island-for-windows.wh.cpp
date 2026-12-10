@@ -10698,8 +10698,8 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
         "}]}],\"generationConfig\":{\"temperature\":1.0,\"maxOutputTokens\":512}}";
     const std::wstring path = L"/v1beta/models/gemini-3.8-flash:generateContent";
     const std::wstring headers =
-        L"Content-Type: application/json; charset=utf-8\\r\\nX-Goog-Api-Key: " +
-        std::wstring(apiKey.begin(), apiKey.end()) + L"\\r\\n";
+        L"Content-Type: application/json; charset=utf-8\r\nX-Goog-Api-Key: " +
+        std::wstring(apiKey.begin(), apiKey.end()) + L"\r\n";
     HttpResult response = HttpPostJsonEx(
         L"generativelanguage.googleapis.com", path, prompt,
         L"DynamicIslandForWindows/1.0 QuickLookup", headers.c_str());
