@@ -16,27 +16,26 @@ The standalone compatibility layer provides:
 
 Default settings are generated from the original Windhawk settings metadata and retained in `platform/settings_defaults.h`. On first use, the settings command creates any missing default entries in `%LOCALAPPDATA%\DynamicIsland\settings.ini` without overwriting your changes, then opens the file in the default text editor. Save the file and choose **Reload settings** from the island's right-click menu to apply it. This first port exposes the original setting keys in an INI editor; a dedicated graphical settings window is still future work.
 
-## Gemini Quick Lookup setup
+## Groq Cloud Quick Lookup setup
 
-Quick Lookup now uses Gemini 3.8 Flash with optional Google Search grounding. It accepts natural-language questions up to 1,000 characters.
+Quick Lookup uses Groq Cloud's OpenAI-compatible Chat Completions API with the `openai/gpt-oss-120b` model. It sends only the question entered in the Quick Lookup panel. It does not use web search or claim live verification.
 
-The API key is read locally at runtime from:
+The API key is read locally at runtime. The preferred path is:
 
 ```text
-<folder containing DynamicIsland.exe>\config\gemini_api_key.txt
+<folder containing DynamicIsland.exe>\\groq_api_key.txt
 ```
 
+For compatibility with existing personal installations, the app also accepts the former `gemini_api_key.txt` filename, either beside the executable or inside its `config` folder. The new `groq_api_key.txt` filename takes priority.
+
 To configure it:
-1. Create a folder named `config` beside `DynamicIsland.exe`.
-2. Create `gemini_api_key.txt` inside that folder.
-3. Paste only your Gemini API key into the file and save it.
-4. Restart Window Island and submit a Quick Lookup query.
+1. Create `groq_api_key.txt` beside `DynamicIsland.exe` (or use your existing `gemini_api_key.txt` file).
+2. Paste only your Groq API key into the file and save it.
+3. Restart Window Island and submit a Quick Lookup query.
 
-The key is plain text by design for this personal-use build. Do not commit it, upload it, or share the folder. The repository ignores files named `config/gemini_api_key.txt`.
+The key is plain text by design for this personal-use build. Do not commit it, upload it, or share the folder. The repository ignores both provider-specific key filenames. The key is never written to application logs. Network requests use HTTPS, the strict host allowlist, disabled redirects, finite timeouts, and the existing 4 MiB response cap.
 
-If the key file is missing or invalid, Quick Lookup cannot reach Gemini. The key is never written to application logs. Network requests use HTTPS, the existing strict host allowlist, disabled redirects, finite timeouts, and the existing 4 MiB response cap.
-
-Google Search grounding is not available on every free-tier project. The app tries grounded generation first and automatically retries with ordinary Gemini generation if Google rejects the grounding tool. Current Google pricing lists Search grounding as unavailable on the free tier for Gemini 3.8 Flash; paid-tier projects include a monthly free search allowance before per-request charges. Check Google's current pricing and billing settings before enabling paid usage. https://ai.google.dev/gemini-api/docs/pricing
+Groq free-tier limits are account/model dependent and can change. Check the current limits in the [Groq console](https://console.groq.com/settings/limits) before relying on a daily request allowance. Free cloud inference is not unlimited.
 
 ## Build without installing development tools locally
 
