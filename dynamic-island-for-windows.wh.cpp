@@ -7086,47 +7086,87 @@ HttpResult HttpGetEx(const wchar_t* host, const wchar_t* path, bool https, const
 HttpResult HttpPostJsonEx(const wchar_t* host, const std::wstring& path, const std::string& body,
                           const wchar_t* userAgent, const wchar_t* headers) {
     HttpResult result;
+    const bool isGemini = host && _wcsicmp(host, L"generativelanguage.googleapis.com") == 0;
+    auto logGeminiTransportFailure = [&](const wchar_t* stage, DWORD error) {
+        if (isGemini) {
+            Wh_Log(L"Quick Lookup Gemini: WinHTTP failed at %s (Windows error=%lu).",
+                   stage, error);
+        }
+    };
+
     if (!IsAllowedJsonPostHost(host) || !IsSafeHttpPath(path.c_str()) ||
         !userAgent || !headers || body.size() > 1024u * 1024u) {
+        logGeminiTransportFailure(L"request validation", ERROR_INVALID_PARAMETER);
         return result;
     }
 
     HINTERNET hSession = WinHttpOpen(userAgent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!hSession) return result;
+    if (!hSession) {
+        logGeminiTransportFailure(L"WinHttpOpen", GetLastError());
+        return result;
+    }
 
     if (!WinHttpSetTimeouts(hSession, 8000, 8000, 15000, 20000)) {
+        const DWORD error = GetLastError();
+        logGeminiTransportFailure(L"WinHttpSetTimeouts", error);
         WinHttpCloseHandle(hSession);
         return result;
     }
 
     HINTERNET hConnect = WinHttpConnect(hSession, host, INTERNET_DEFAULT_HTTPS_PORT, 0);
-    if (hConnect) {
-        HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"POST", path.c_str(), nullptr,
-                                                WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                                WINHTTP_FLAG_SECURE);
-        if (hRequest) {
-            const DWORD bodySize = static_cast<DWORD>(body.size());
-            if (DisableHttpRedirects(hRequest) &&
-                WinHttpSendRequest(hRequest, headers, static_cast<DWORD>(-1L),
-                                   const_cast<char*>(body.data()), bodySize,
-                                   bodySize, 0) &&
-                WinHttpReceiveResponse(hRequest, nullptr)) {
-                DWORD status = 0;
-                DWORD statusSize = sizeof(status);
-                if (WinHttpQueryHeaders(hRequest,
-                                        WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                                        WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize,
-                                        WINHTTP_NO_HEADER_INDEX) &&
-                    ReadHttpResponseBody(hRequest, result.body)) {
-                    result.ok = true;
-                    result.status = status;
-                }
-            }
-            WinHttpCloseHandle(hRequest);
-        }
-        WinHttpCloseHandle(hConnect);
+    if (!hConnect) {
+        const DWORD error = GetLastError();
+        logGeminiTransportFailure(L"WinHttpConnect", error);
+        WinHttpCloseHandle(hSession);
+        return result;
     }
+
+    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"POST", path.c_str(), nullptr,
+                                            WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                            WINHTTP_FLAG_SECURE);
+    if (!hRequest) {
+        const DWORD error = GetLastError();
+        logGeminiTransportFailure(L"WinHttpOpenRequest", error);
+        WinHttpCloseHandle(hConnect);
+        WinHttpCloseHandle(hSession);
+        return result;
+    }
+
+    if (!DisableHttpRedirects(hRequest)) {
+        const DWORD error = GetLastError();
+        logGeminiTransportFailure(L"disable redirects", error);
+    } else {
+        const DWORD bodySize = static_cast<DWORD>(body.size());
+        if (!WinHttpSendRequest(hRequest, headers, static_cast<DWORD>(-1L),
+                                const_cast<char*>(body.data()), bodySize,
+                                bodySize, 0)) {
+            const DWORD error = GetLastError();
+            logGeminiTransportFailure(L"WinHttpSendRequest", error);
+        } else if (!WinHttpReceiveResponse(hRequest, nullptr)) {
+            const DWORD error = GetLastError();
+            logGeminiTransportFailure(L"WinHttpReceiveResponse", error);
+        } else {
+            DWORD status = 0;
+            DWORD statusSize = sizeof(status);
+            if (!WinHttpQueryHeaders(hRequest,
+                                     WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                     WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize,
+                                     WINHTTP_NO_HEADER_INDEX)) {
+                const DWORD error = GetLastError();
+                logGeminiTransportFailure(L"WinHttpQueryHeaders", error);
+            } else if (!ReadHttpResponseBody(hRequest, result.body)) {
+                const DWORD error = GetLastError();
+                logGeminiTransportFailure(L"WinHttpReadData", error);
+            } else {
+                result.ok = true;
+                result.status = status;
+            }
+        }
+    }
+
+    WinHttpCloseHandle(hRequest);
+    WinHttpCloseHandle(hConnect);
     WinHttpCloseHandle(hSession);
     return result;
 }
