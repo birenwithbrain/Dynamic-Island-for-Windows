@@ -97,6 +97,16 @@ class SourceContractTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertNotIn(marker, self.source)
 
+
+    def test_quick_lookup_uses_groq_cloud_and_keeps_shazam_separate(self):
+        self.assertIn('L"api.groq.com"', self.source)
+        self.assertIn('L"/openai/v1/chat/completions"', self.source)
+        self.assertIn('Authorization: Bearer ', self.source)
+        self.assertIn('"openai/gpt-oss-120b"', self.source)
+        self.assertIn('ExtractFirstArray(response.body, "choices"', self.source)
+        self.assertIn('L"amp.shazam.com"', self.source)
+        self.assertIn('L"generativelanguage.googleapis.com"', self.source)
+
     def test_quick_lookup_does_not_read_clipboard_on_open(self):
         start = self.source.index("void StartQuickLookup(HWND hwnd)")
         end = self.source.index("bool HandleLookupKeyDown(HWND hwnd", start)
