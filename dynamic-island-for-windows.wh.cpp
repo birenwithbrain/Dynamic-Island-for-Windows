@@ -10699,9 +10699,9 @@ Outcome LookupGroq(const std::wstring& query, Result* out) {
 
     const std::string prompt =
         "{\"model\":\"openai/gpt-oss-120b\",\"messages\":["
-        "{\"role\":\"system\",\"content\":\"Answer the user's question accurately and clearly. Be concise but sufficiently informative. If current information cannot be verified, say so rather than inventing details.\"},"
+        "{\"role\":\"system\",\"content\":\"Answer accurately in 30 to 40 words maximum. Give only the essential answer; omit background, lengthy explanations, and unnecessary examples. If current information cannot be verified, say so rather than inventing details.\"},"
         "{\"role\":\"user\",\"content\":" + JsonQuoteUtf8(query) +
-        "}],\"max_completion_tokens\":1024,\"reasoning_effort\":\"low\","
+        "}],\"max_completion_tokens\":128,\"reasoning_effort\":\"low\","
         "\"reasoning_format\":\"hidden\",\"stream\":false}";
     const std::wstring path = L"/openai/v1/chat/completions";
     const std::wstring headers =
