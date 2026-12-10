@@ -10676,6 +10676,22 @@ Outcome LookupGemini(const std::wstring& query, Result* out) {
             Wh_Log(L"Quick Lookup Gemini: HTTP request failed; transport=%d HTTP=%u (no provider message).",
                    response.ok ? 1 : 0, response.status);
         }
+
+        // Log non-sensitive structured Google API error metadata to distinguish
+        // service access restrictions from project, key, and quota failures.
+        const char* diagnosticFields[] = {
+            "status", "reason", "domain", "service",
+            "consumer", "quota_metric", "quota_id", "method"
+        };
+        for (const char* field : diagnosticFields) {
+            std::string rawValue;
+            if (ExtractJsonStringField(response.body, field, &rawValue) &&
+                !rawValue.empty()) {
+                const std::wstring value = JsonStringUnescape(rawValue);
+                Wh_Log(L"Quick Lookup Gemini: error detail %hs=%s",
+                       field, value.c_str());
+            }
+        }
         return Outcome::Failed;
     }
 
