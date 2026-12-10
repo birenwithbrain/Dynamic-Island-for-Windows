@@ -23,7 +23,7 @@ Quick Lookup uses Groq Cloud's OpenAI-compatible Chat Completions API with the `
 The API key is read locally at runtime. The preferred path is:
 
 ```text
-<folder containing DynamicIsland.exe>\\groq_api_key.txt
+<folder containing DynamicIsland.exe>\groq_api_key.txt
 ```
 
 For compatibility with existing personal installations, the app also accepts the former `gemini_api_key.txt` filename, either beside the executable or inside its `config` folder. The new `groq_api_key.txt` filename takes priority.
